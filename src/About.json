@@ -1,4 +1,4 @@
 {
-  "ru": "Хост может сократить текущий ход или задать лимит на следующие ходы. Нужны одновременные ходы и включённый таймер. Остальным игрокам мод не нужен.",
-  "en": "Shorten the current turn or set a limit for future turns. Only the host needs the mod. Requires simultaneous turns and the turn timer."
+  "ru": "Позволяет сократить текущий ход для всех игроков или задать лимит на следующие ходы. Короткие ходы останутся без изменений. Нужны одновременные ходы и включённый таймер. С динамическим таймером управление доступно с 21-го хода. Мод нужен только хосту.",
+  "en": "Shorten the current turn for everyone or set a time limit for future turns. Shorter turns stay unchanged. Requires simultaneous turns and the turn timer. With a dynamic timer, the controls are available from turn 21. Only the host needs the mod."
 }
