@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Mod id="325a4ff6-783a-416b-b9f0-d84c91b700b4" version="1">
+ <Properties>
+  <Name>Host Timer</Name><Civ5NetMods>1</Civ5NetMods>
+  <ModuleVersion>2</ModuleVersion><ReleaseVersion>1.0.0</ReleaseVersion>
+  <Teaser>Таймер сетевой партии / Multiplayer turn timer</Teaser>
+  <Description>Хост может сократить остаток хода и ограничить время следующих ходов. / Shorten the current turn or cap subsequent turns as host.</Description>
+  <Authors>Civ5NetMods</Authors><AffectsSavedGames>0</AffectsSavedGames>
+  <SupportsSinglePlayer>0</SupportsSinglePlayer><SupportsMultiplayer>1</SupportsMultiplayer>
+  <SupportsHotSeat>0</SupportsHotSeat><SupportsMac>0</SupportsMac>
+ </Properties>
+ <Dependencies/><References/><Blocks/>
+ <Files>
+  <File import="0">Civ5HostTimer.dll</File>
+  <File import="0">C5MLHostTimerInGame.lua</File>
+  <File import="0">C5MLHostTimerInGame.xml</File>
+  <File import="0">C5ML.module</File>
+ </Files>
+</Mod>

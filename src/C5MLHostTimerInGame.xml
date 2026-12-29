@@ -1,0 +1,52 @@
+<Context Name="C5MLHostTimerInGame" ColorSet="Beige_Black_Alpha" FontStyle="SoftShadow">
+  <GridButton ID="Open" Anchor="C,B" Offset="98,73" Size="80,32" Style="SmallButton" Hidden="1">
+    <Label ID="OpenText" Anchor="C,C" Font="TwCenMT18" String=""/>
+  </GridButton>
+  <Grid ID="Panel" Anchor="C,B" Offset="0,110" Size="458,396" Style="Grid9DetailFive140" Hidden="1" ConsumeMouse="1">
+    <Label ID="Title" Anchor="L,T" Offset="26,19" Font="TwCenMT24" ColorSet="Gold_Medal" String=""/>
+    <Label ID="Now" Anchor="L,T" Offset="26,64" Font="TwCenMT20" String=""/>
+    <Label ID="Future" Anchor="L,T" Offset="26,142" Font="TwCenMT20" String=""/>
+    <Label ID="Units" Anchor="L,T" Offset="108,252" Font="TwCenMT18" String=""/>
+    <Label ID="Hint" Anchor="L,T" Offset="26,295" Font="TwCenMT16" WrapWidth="407" String=""/>
+    <GridButton ID="Close" Anchor="L,T" Offset="394,17" Size="40,36" Style="SmallButton">
+      <Label ID="CloseText" Anchor="C,C" Font="TwCenMT18" String=""/>
+    </GridButton>
+    <GridButton ID="Now15" Anchor="L,T" Offset="25,90" Size="96,36" Style="SmallButton">
+      <Label ID="Now15Text" Anchor="C,C" Font="TwCenMT18" String=""/>
+    </GridButton>
+    <GridButton ID="Now30" Anchor="L,T" Offset="129,90" Size="96,36" Style="SmallButton">
+      <Label ID="Now30Text" Anchor="C,C" Font="TwCenMT18" String=""/>
+    </GridButton>
+    <GridButton ID="Now60" Anchor="L,T" Offset="233,90" Size="96,36" Style="SmallButton">
+      <Label ID="Now60Text" Anchor="C,C" Font="TwCenMT18" String=""/>
+    </GridButton>
+    <GridButton ID="Now90" Anchor="L,T" Offset="337,90" Size="96,36" Style="SmallButton">
+      <Label ID="Now90Text" Anchor="C,C" Font="TwCenMT18" String=""/>
+    </GridButton>
+    <GridButton ID="Cap60" Anchor="L,T" Offset="25,170" Size="96,36" Style="SmallButton">
+      <Label ID="Cap60Text" Anchor="C,C" Font="TwCenMT18" String=""/>
+    </GridButton>
+    <GridButton ID="Cap90" Anchor="L,T" Offset="129,170" Size="96,36" Style="SmallButton">
+      <Label ID="Cap90Text" Anchor="C,C" Font="TwCenMT18" String=""/>
+    </GridButton>
+    <GridButton ID="Cap120" Anchor="L,T" Offset="233,170" Size="96,36" Style="SmallButton">
+      <Label ID="Cap120Text" Anchor="C,C" Font="TwCenMT18" String=""/>
+    </GridButton>
+    <GridButton ID="Cap150" Anchor="L,T" Offset="337,170" Size="96,36" Style="SmallButton">
+      <Label ID="Cap150Text" Anchor="C,C" Font="TwCenMT18" String=""/>
+    </GridButton>
+    <GridButton ID="Apply" Anchor="L,T" Offset="142,243" Size="113,36" Style="SmallButton">
+      <Label ID="ApplyText" Anchor="C,C" Font="TwCenMT18" String=""/>
+    </GridButton>
+    <GridButton ID="Clear" Anchor="L,T" Offset="263,243" Size="170,36" Style="SmallButton">
+      <Label ID="ClearText" Anchor="C,C" Font="TwCenMT18" String=""/>
+    </GridButton>
+    <Label ID="Setting" Anchor="L,T" Offset="26,213" Font="TwCenMT18" ColorSet="Gold_Medal" String=""/>
+    <Grid Anchor="L,T" Offset="25,243" Size="76,36" Style="GridBlackIndent8">
+      <EditBox ID="Seconds" Anchor="C,C" Size="53,22" EditMode="1" NumberInput="1" MaxLength="3" Font="TwCenMT20"/>
+    </Grid>
+    <Box ID="Opening" Anchor="C,T" Offset="0,56" Size="420,312" Color="8,19,29,208" Hidden="1" ConsumeMouse="1">
+      <Label ID="OpeningText" Anchor="C,C" Font="TwCenMT22" ColorSet="Gold_Medal" WrapWidth="372" String="" ConsumeMouse="0"/>
+    </Box>
+  </Grid>
+</Context>
