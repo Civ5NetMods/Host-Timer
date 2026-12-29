@@ -1,4 +1,13 @@
 // Offline checks on copied PE sections. No code from a sample is executed.
+#define HOST_TIMER_WINDOW_TEST
+static unsigned windowThread,windowAvailable,iconic,restoreDuringRead;
+static int fakeWindow;
+static void *GetActiveWindow(void){return windowAvailable?&fakeWindow:0;}
+static unsigned GetWindowThreadProcessId(void *w,unsigned *unused){
+    (void)unused;
+    return w==&fakeWindow?windowThread:0;
+}
+static int IsIconic(void *w){return w==&fakeWindow && iconic;}
 #include "Module.c"
 #define CHECK(a) do{if(!(a))return __LINE__;}while(0)
 static void put(CivByte *at,U v){__builtin_memcpy(at,&v,4);}
@@ -10,7 +19,10 @@ static U __stdcall mockHost(U *p){return p==&obj?0:64;}
 static U __stdcall mockTurn(U *p){return p==&obj?gameTurn:0;}
 static U *__stdcall mockPreGame(U *p){return p==&ctx?&pre:0;}
 static U *__cdecl mockContext(void){return &ctx;}
-static float __stdcall mockLength(U *p){return p==&pre?turnLength:0;}
+static float __stdcall mockLength(U *p){
+    if(restoreDuringRead)iconic=0;
+    return p==&pre?turnLength:0;
+}
 static void __stdcall mockRelease(U *p){if(p==&pre)++preDrops;if(p==&ctx)++ctxDrops;}
 static unsigned char __stdcall mockNetwork(U *p){return p==&obj;}
 static unsigned char __stdcall mockPause(U *p){return p==&obj&&paused;}
@@ -112,13 +124,26 @@ static int fakeSession(void){
     preTable[1]=(U)mockRelease;preTable[26]=(U)mockLength;pre=(U)preTable;
     preDrops=ctxDrops=0;
     bound(1u<<ClockGroup);setCap(0,8,90,100);CHECK(!watch.cap);
-    bound(AllGroups);setCap(0,8,90,100);
+    bound(AllGroups);
+    windowAvailable=windowThread=iconic=restoreDuringRead=0;
+    setCap(0,8,90,100);CHECK(!watch.cap);
+    windowAvailable=1;
+    setCap(0,8,90,100);CHECK(!watch.cap);
+    windowThread=GetCurrentThreadId();
+    setCap(0,8,90,100);CHECK(watch.cap && watch.window==&fakeWindow);
     U before=sends;
     elapsed=0.625f;turnLength=139;expectedWorld=49.625f;
     tick(elapsed/turnLength,500);CHECK(!preDrops && watch.through==8);
     gameTurn=ai=9;
-    tick(elapsed/turnLength,200);CHECK(!preDrops);
-    backgroundTick(800);CHECK(!preDrops);
+    // Visible, no UI heartbeat for several seconds, even after losing focus.
+    windowAvailable=0;
+    U reads=releases;
+    for(U t=200;t<5000;t+=16)tick(elapsed/turnLength,t);
+    CHECK(!preDrops && releases==reads && sends==before && head==0);
+    iconic=1;windowThread=0;
+    tick(elapsed/turnLength,5001);CHECK(releases==reads && sends==before);
+    windowThread=GetCurrentThreadId();
+    backgroundTick(5002);CHECK(!preDrops); // discarded sample cannot be replayed
     paused=1;tick(elapsed/turnLength,810);paused=0;
     manager[74]=4;tick(elapsed/turnLength,820);manager[74]=0;
     players[2]=1;tick(elapsed/turnLength,830);players[2]=0;
@@ -141,10 +166,22 @@ static int fakeSession(void){
     gameTurn=ai=19;turnLength=75;tick(elapsed/turnLength,21000);
     CHECK(watch.through==19 && watch.sent==18 && sends==before+10);
     gameTurn=ai=20;turnLength=142;expectedWorld=52.625f;
+    CHECK(!shorten(0,20,142,625,90,1));
+    restoreDuringRead=1;
+    tick(elapsed/turnLength,21900);
+    CHECK(!iconic && watch.through==19 && sends==before+10);
+    restoreDuringRead=0;
     CHECK(shorten(0,20,142,625,90,1));
+    iconic=1;
     tick(elapsed/turnLength,22000);CHECK(sends==before+11);
-    resetWatch();gameTurn=ai=21;tick(elapsed/turnLength,23000);
-    CHECK(!watch.cap && sends==before+11);
+    // A real minimize is sufficient even with a fresh UI heartbeat.
+    gameTurn=ai=21;watch.heartbeat=22999;
+    tick(elapsed/turnLength,23000);
+    CHECK(sends==before+12 && watch.sent==21 && watch.shift==52);
+    iconic=0;lastSend=0;
+    CHECK(!shorten(0,21,142,625,90,1) && sends==before+12);
+    resetWatch();gameTurn=ai=22;iconic=1;tick(elapsed/turnLength,24000);
+    CHECK(!watch.cap && !watch.window && sends==before+12);
     return 0;
 }
 __declspec(dllexport) int Check(CivByte *b,U size,U sessionVA){

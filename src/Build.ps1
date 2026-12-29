@@ -28,7 +28,8 @@ Push-Location -LiteralPath $out
 try{
     @('LIBRARY lua51_Win32.dll','EXPORTS','lua_createtable','lua_setfield','lua_pushinteger','lua_pushstring','lua_pushcclosure','lua_tointeger')|Set-Content Lua.def -Encoding ASCII
     @('LIBRARY kernel32.dll','EXPORTS','GetTickCount@0','GetCurrentThreadId@0','GetModuleHandleW@4','VirtualQuery@12')|Set-Content Kernel.def -Encoding ASCII
-    foreach($lib in 'Lua','Kernel'){
+    @('LIBRARY user32.dll','EXPORTS','GetActiveWindow@0','GetWindowThreadProcessId@8','IsIconic@4')|Set-Content User.def -Encoding ASCII
+    foreach($lib in 'Lua','Kernel','User'){
         & "$llvm\llvm-dlltool.exe" -m i386 -k -d "$lib.def" -l "$lib.lib"
         if($LASTEXITCODE){throw "Import $lib"}
     }
@@ -37,7 +38,7 @@ try{
         $options=@("-I$Loader\src","-I$PSScriptRoot")
         & "$llvm\clang.exe" --target=i686-pc-windows-msvc -std=c11 -O2 -ffreestanding -Wall -Wextra -Werror @options -c "$PSScriptRoot\$name.c" -o "$name.o"
         if($LASTEXITCODE){throw "Compile $name"}
-        & "$llvm\ld.lld.exe" -flavor link /dll /noentry /machine:x86 /nodefaultlib /dynamicbase /nxcompat /Brepro "/implib:$name.lib" "/out:$dll" "$name.o" Lua.lib Kernel.lib
+        & "$llvm\ld.lld.exe" -flavor link /dll /noentry /machine:x86 /nodefaultlib /dynamicbase /nxcompat /Brepro "/implib:$name.lib" "/out:$dll" "$name.o" Lua.lib Kernel.lib User.lib
         if($LASTEXITCODE){throw "Link $name"}
     }
 }finally{Pop-Location}

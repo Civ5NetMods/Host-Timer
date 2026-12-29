@@ -14,7 +14,7 @@ local prefix="Host Timer • "
 local minCap,waitSeconds,firstTurn=30,15,21
 local fixed,opening,manualUsed,advance
 local active,opened,turn,panelTurn,cap,autoDone,received,request,locked
-local lateSince,attempted,background
+local lateSince,attempted,background,awaitShift,previewUntil
 local now,refresh=0,0
 local nextLayout,buttonX,buttonY,panelY=0
 local mpPath="/InGame/WorldView/MPTurnPanel/"
@@ -97,6 +97,7 @@ local function armBackground()
         local id=Game.GetActivePlayer()
         if Players[id] and Players[id]:IsSimultaneousTurns() then
             background=api.SetCap(id,turn,cap)==1
+            if not background then log("background unavailable, UI only") end
         end
     end
 end
@@ -115,6 +116,7 @@ local function changeTurn()
     close()
     turn=t
     received,request,autoDone,lateSince,attempted=nil,nil,false,nil,false
+    awaitShift,previewUntil=nil,nil
     manualUsed,advance=false,0
     opening=nil
     local elapsed=Game.GetElapsedGameTurns()
@@ -134,7 +136,7 @@ local function changeTurn()
     C.Clear:SetDisabled(opening~=nil)
     C.Seconds:SetHide(opening~=nil)
 end
--- Cover only the first frames before the normal timer sync comes back.
+-- Cover unadjusted samples until the host actually sees the new clock.
 -- Leave the actual timer sample untouched for validation and confirmation.
 local function showStart(length,elapsed)
     local label=ContextPtr:LookUpControl(mpPath.."TimerCountDown")
@@ -149,10 +151,11 @@ local function sample(progress)
     if not active or type(progress)~="number" then return end
     if turn~=Game.GetGameTurn() then changeTurn() end
     local length=getEndTurnTimerLength()
-    if cap and not opening and not locked and (not autoDone or (request and request.auto)) and
-       length and length>cap and length<=86400 and progress>=0 and length*progress<0.3 and
+    if cap and not opening and not locked and (not autoDone or (request and request.auto) or awaitShift) and
+       length and length>cap and length<=86400 and progress>=0 and length*progress<math.min(3,length-cap) and
        turn>0 and Game.GetElapsedGameTurns()>0 and host() then
-        pcall(showStart,length,length*progress)
+        previewUntil=previewUntil or now+3
+        if now<previewUntil then pcall(showStart,length,length*progress) end
     end
     if not (length and length>0 and length<=86400 and progress>0 and progress<1) then
         received=nil
@@ -173,7 +176,7 @@ local function manualReason(seconds)
     if opening then return "opening" end
     if Game.GetElapsedGameTurns()==0 then return "zero" end
     if manualUsed then return "used" end
-    if request or (cap and not autoDone and received and received.length>cap) or
+    if request or awaitShift or (cap and not autoDone and received and received.length>cap) or
         (received and received.elapsed<advance) then return "pending" end
     if not usable() or panelTurn~=turn then return "stale" end
     -- The game adds the removed time to its clock when applying the cap.
@@ -257,12 +260,28 @@ local function update(dt)
     if not host() then stopBackground();close();C.Open:SetHide(true);return end
     if not locked and now>=nextLayout then placeButton() end
     changeTurn()
-    -- Network updates can keep running while the UI is suspended. Adopt
-    -- the clock offset before deciding whether to send from this context.
+    -- A background send prevents a duplicate. Only a new clock reading
+    -- confirms that the local copy of the broadcast has taken effect.
+    local minimized=false
     if background then
-        local shift=api.Heartbeat(turn)
+        local shift,iconic,t,source,gap,cost,result=api.Heartbeat(turn)
+        minimized=iconic==1
+        if t then
+            log(string.format("auto turn=%d source=%s gapMs=%d costMs=%d result=%s",
+                t,source,gap,cost,result))
+        end
         if shift>0 and not autoDone then
             autoDone,advance=true,shift
+            awaitShift=now+4
+        end
+    end
+    if awaitShift then
+        if received and received.elapsed>=advance then
+            awaitShift=nil
+            log("local clock confirmed source=minimized")
+        elseif now>=awaitShift then
+            log("background clock unconfirmed")
+            awaitShift=nil
         end
     end
     if request then
@@ -271,7 +290,9 @@ local function update(dt)
            remaining()<=r.left+0.15 and remaining()>=r.left-3 and
            received.elapsed-r.before>(now-r.at)+0.12 then
             request=nil
-            if not r.auto then
+            if r.auto then
+                if background then log("local clock confirmed source=ui") end
+            else
                 announce(string.format(tr("Таймер текущего хода сокращён до %d с",
                     "This turn's timer was shortened to %d s"),r.left))
             end
@@ -284,7 +305,7 @@ local function update(dt)
             return
         end
     end
-    if cap and not autoDone and usable() then
+    if cap and not autoDone and not minimized and usable() then
         local elapsed=received.elapsed
         if elapsed>3 then
             -- A trailing update from the old clock must not consume the new turn.
@@ -299,7 +320,7 @@ local function update(dt)
         else
             attempted=true
             local sent,reason=issue(cap,true)
-            if not sent and elapsed>=2.5 then
+            if not sent and reason~="minimized" and elapsed>=2.5 then
                 autoDone=true
                 rejection(reason,true,cap)
             end

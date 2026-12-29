@@ -132,6 +132,7 @@ static int plan(U limit,U elapsedMs,U left,U automatic,float *player,float *worl
     *player+=add;*world+=add;
     return 1;
 }
+static int minimized(void);
 // Background and UI share the same validation, dispatch and cooldown.
 static const char *sendClock(U host,U turn,U limit,U elapsedMs,U left,U automatic,float progress,U *shift){
     U now=GetTickCount();
@@ -161,6 +162,9 @@ static const char *sendClock(U host,U turn,U limit,U elapsedMs,U left,U automati
     error=session(host,turn,&current);
     if(error)return error;
     if(current!=s)return "changed";
+    // The host can switch modes while the game clocks are being read.
+    if(shift && !minimized())return "restored";
+    if(automatic && !shift && minimized())return "minimized";
     // The game's broadcast includes loopback. Do not separately advance
     // the local clock or touch the completion flags.
     lastSend=now;lastTurn=turn;lastAutomatic=automatic;
@@ -171,7 +175,10 @@ static const char *sendClock(U host,U turn,U limit,U elapsedMs,U left,U automati
 #include "Background.h"
 static const char *sendLimit(U host,U turn,U limit,U elapsedMs,U left,U automatic){
     if(automatic && watch.sent==turn && watch.shift)return "cooldown";
+    if(automatic && watch.cap && minimized())return "minimized";
+    U started=GetTickCount();
     const char *error=sendClock(host,turn,limit,elapsedMs,left,automatic,0,0);
+    if(automatic && watch.cap)recordAttempt(turn,0,started,error);
     if(!error && watch.cap)watch.through=turn;
     return error;
 }

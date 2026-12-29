@@ -323,7 +323,7 @@ ev.unload()
 print("PASS manual 30 s preserves the 90 s cap through late turns 68 and 70")
 -- Shared hooks are available. No Lua update runs during the background
 -- turns, then the native observer hands the current turn's offset to Lua.
-local armed,applied,shift
+local armed,applied,shift,iconic
 function input.entry.module.SetCap(id,t,value)
     assert(id==0 and (value==0 or t==gameTurn))
     armed,applied,shift=value,nil,nil
@@ -331,16 +331,26 @@ function input.entry.module.SetCap(id,t,value)
 end
 function input.entry.module.Heartbeat(t)
     assert(armed and armed>0 and t==gameTurn)
-    return t==applied and shift or 0
+    return t==applied and shift or 0,iconic and 1 or 0
 end
 gameTurn=66;length=139;ev.loaded();tick(4);update(0.2)
 c.Open.click();c.Cap90.click();assert(armed==90)
 tick(38);update(0.2);c.Open.click();c.Now30.click()
 tick(109.1);update(0.2);assert(armed==90)
 local sent,chatBefore,noticeBefore=#sends,#messages,#alerts
+gameTurn=67;length=142;iconic=true
+tick(0.1);update(0.2);tick(0.4);update(0.2)
+assert(#sends==sent)
+iconic=false;applied=67;shift=52
+tick(0.45);update(0.12);tick(0.48)
+assert(countdown.text=="1m 30s" and #sends==sent)
+tick(52.55);update(0.12)
+assert(countdown.text=="stock" and #sends==sent)
 for _,t in ipairs({68,70}) do
     gameTurn=t;length=142;applied=t;shift=52
     tick(0.2);update(0.2) -- a queued sample preceding local delivery
+    tick(0.216);assert(countdown.text=="1m 30s")
+    tick(0.555);assert(countdown.text=="1m 30s")
     c.Open.click();c.Now30.click()
     assert(#sends==sent and #alerts==noticeBefore+1 and alerts[#alerts]:find("ещё применяет"))
     noticeBefore=#alerts
@@ -359,8 +369,25 @@ c.Open.click();c.Cap120.click();assert(armed==120)
 isHost=false;ev.hostChanged();assert(armed==0 and not timer and not update)
 isHost=true;ev.loaded();c.Open.click();c.Cap60.click();ev.unload();assert(armed==0)
 print("PASS background handoff, no replay, real 15 s gate, manual cut, foreground cap, reset and migration")
+gameTurn=80;length=121;ev.loaded();c.Open.click();c.Cap90.click()
+local previousSends=#sends
+gameTurn=81;blocked="ai"
+tick(0.01);update(0.02);tick(0.44);assert(countdown.text=="1m 30s")
+blocked=nil;update(0.43);tick(0.555)
+assert(countdown.text=="1m 30s" and #sends==previousSends+1)
+tick(31.62);update(0.12);assert(countdown.text=="stock")
+gameTurn=82;applied=82;shift=31
+tick(0.1);update(0.12);tick(0.116);assert(countdown.text=="1m 30s")
+tick(31.161);update(0.12);assert(countdown.text=="stock" and #sends==previousSends+1)
+gameTurn=83;applied=83;tick(0.1);update(0.2)
+tick(3.1);assert(countdown.text=="stock")
+update(4.1);tick(0.2);assert(countdown.text=="stock" and #sends==previousSends+1)
+gameTurn=84;length=91;tick(0.1);update(0.2);tick(1.15)
+assert(countdown.text=="stock" and #sends==previousSends+2)
+ev.unload()
+print("PASS UI delay, minimized-only routing, clock handoff, timeout and one-second adjustment")
 language="en_US";attach();ev=input.events
-gameTurn=20;ev.loaded();c.Open.click()
+gameTurn=20;length=142;ev.loaded();c.Open.click()
 assert(c.Title.text=="Host Timer")
 assert(c.OpeningText.text:find("turn 21") and alerts[#alerts]:find("turn 21"))
 gameTurn=21;tick(8);update(0.2);c.Open.click();c.Now15.click()
