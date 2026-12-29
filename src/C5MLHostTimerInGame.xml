@@ -1,4 +1,6 @@
 <Context Name="C5MLHostTimerInGame" ColorSet="Beige_Black_Alpha" FontStyle="SoftShadow">
+  <Container ID="TimerHome" Anchor="C,B" Size="458,32" ConsumeMouse="0">
+  <Container ID="TimerLayer" Anchor="C,B" Size="458,32" ConsumeMouse="0">
   <GridButton ID="Open" Anchor="C,B" Offset="98,73" Size="80,32" Style="SmallButton" Hidden="1">
     <Label ID="OpenText" Anchor="C,C" Font="TwCenMT18" String=""/>
   </GridButton>
@@ -49,4 +51,6 @@
       <Label ID="OpeningText" Anchor="C,C" Font="TwCenMT22" ColorSet="Gold_Medal" WrapWidth="372" String="" ConsumeMouse="0"/>
     </Box>
   </Grid>
+  </Container>
+  </Container>
 </Context>

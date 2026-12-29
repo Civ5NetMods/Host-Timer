@@ -16,12 +16,20 @@ local fixed,opening,manualUsed,advance
 local active,opened,turn,panelTurn,cap,autoDone,received,request,locked
 local lateSince,attempted
 local now,refresh=0,0
-local nextLayout,buttonX,buttonY=0
+local nextLayout,buttonX,buttonY,panelY=0
 local mpPath="/InGame/WorldView/MPTurnPanel/"
+local attached
+-- Share the native clock's visibility, stacking order and input layer.
+-- Only move our own container, never the timer or the update context.
 local function timerBounds()
-    local queue=ContextPtr:LookUpControl(mpPath.."TurnQueueGrid")
     local clock=ContextPtr:LookUpControl(mpPath.."TurnTimeRoot")
-    if not queue or not clock then return end
+    if not clock then return end
+    if attached==nil then
+        attached=pcall(C.TimerLayer.ChangeParent,C.TimerLayer,clock)
+        if not attached then print("HostTimer could not attach controls to clock") end
+    end
+    local queue=ContextPtr:LookUpControl(mpPath.."TurnQueueGrid")
+    if not queue then return end
     local hidden=queue:IsHidden()
     local height=hidden and 0 or queue:GetSizeY()
     if not hidden and height<=0 then return end
@@ -52,11 +60,14 @@ local function placeButton()
     end
     -- Centre on the clock label, clear the 100 px dial and the rows beneath it.
     local x=math.ceil((math.max(100,w)+C.Open:GetSizeX())/2)+8
-    local y=queue+(queue>0 and 5 or 0)+math.max(0,math.floor((h-C.Open:GetSizeY())/2))
-    if x==buttonX and y==buttonY then return end
+    local bottom=queue+(queue>0 and 5 or 0)
+    local y=math.max(0,math.floor((h-C.Open:GetSizeY())/2))
+    if not attached then y=y+bottom end
+    local panel=math.max(110-(attached and bottom or 0),y+C.Open:GetSizeY()+6)
+    if x==buttonX and y==buttonY and panel==panelY then return end
     C.Open:SetOffsetVal(x,y)
-    C.Panel:SetOffsetVal(0,math.max(110,y+C.Open:GetSizeY()+6))
-    buttonX,buttonY=x,y
+    C.Panel:SetOffsetVal(0,panel)
+    buttonX,buttonY,panelY=x,y,panel
 end
 local function log(text)
     print("HostTimer turn="..tostring(turn).." "..text)
@@ -338,6 +349,8 @@ local function stop()
     end
     if entry.timerOwner==token then entry.timerOwner=nil end
     close();C.Open:SetHide(true)
+    if attached then C.TimerLayer:ChangeParent(C.TimerHome) end
+    attached=nil
     cap,locked,request,received,turn=nil,nil,nil,nil,nil
 end
 local function start()

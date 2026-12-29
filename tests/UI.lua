@@ -29,7 +29,9 @@ Events={GameplayAlertMessage=function(s)assert(s:match("^Host Timer • "));aler
 function getEndTurnTimerLength()return length end
 local queueHeight,clockWidth,clockHeight,screenWidth=64,96,44,1920
 local queue={IsHidden=function()return queueHeight==0 end,GetSizeY=function()return queueHeight end}
-local clock={GetSizeX=function()return clockWidth end,GetSizeY=function()return clockHeight end}
+local world={}
+local stack={parent=world}
+local clock={parent=stack,GetSizeX=function()return clockWidth end,GetSizeY=function()return clockHeight end}
 local lookup=true
 local countdown={SetText=function(self,text)self.text=text end}
 local dial={SetPercents=function(self,a,b)assert(a==b);self.fraction=a end}
@@ -71,8 +73,22 @@ end
 attach()
 local ev=input.events
 local c=Controls
+c.TimerLayer.parent=c.TimerHome
+c.Open.parent,c.Panel.parent=c.TimerLayer,c.TimerLayer
+function c.TimerLayer:ChangeParent(parent)
+    if parent==c.TimerHome then assert(c.Open.hidden and c.Panel.hidden) end
+    assert(parent==clock or parent==c.TimerHome)
+    self.parent=parent
+end
+local function visible(control)
+    while control do
+        if control.hidden then return false end
+        control=control.parent
+    end
+    return true
+end
 ev.loaded()
-assert(not timer and c.Open.hidden)
+assert(not timer and c.Open.hidden and c.TimerLayer.parent==c.TimerHome)
 isHost=true;ready=0;ev.hostChanged();assert(not timer)
 assert(#diagnostics==1 and diagnostics[1]:find("timer interface unavailable"))
 diagnostics={}
@@ -80,11 +96,21 @@ ready=1;options.GAMEOPTION_DYNAMIC_TURNS=1;ev.loaded();assert(not timer)
 options.GAMEOPTION_DYNAMIC_TURNS=0;ev.loaded()
 assert(timer and update and not c.Open.hidden and c.OpenText.text=="Таймер")
 assert(#diagnostics==0)
+assert(c.TimerLayer.parent==clock)
+c.Open.click()
+for _,parent in ipairs({clock,stack,world}) do
+    parent.hidden=true
+    assert(not visible(c.Open) and not visible(c.Panel))
+    parent.hidden=false
+    assert(visible(c.Open) and visible(c.Panel))
+end
+c.Close.click()
 local function checkLayout(rows,w,h)
     local y=rows+(rows>0 and 5 or 0)
-    assert(c.Open.y>=y and c.Open.x-40>=math.max(50,w/2)+8)
-    assert(math.abs(c.Open.y+16-(y+h/2))<=1)
-    assert(c.Panel.y>=c.Open.y+32 and c.Panel.x==0)
+    local base=c.TimerLayer.parent==clock and y or 0
+    assert(base+c.Open.y>=y and c.Open.x-40>=math.max(50,w/2)+8)
+    assert(math.abs(base+c.Open.y+16-(y+h/2))<=1)
+    assert(base+c.Panel.y>=110 and c.Panel.y>=c.Open.y+32 and c.Panel.x==0)
 end
 checkLayout(64,96,44)
 for _,rows in ipairs({32,64,128,192,0}) do
@@ -92,12 +118,15 @@ for _,rows in ipairs({32,64,128,192,0}) do
     update(1.1);checkLayout(rows,124,46)
 end
 lookup=false
+ev.loaded()
+assert(c.TimerLayer.parent==c.TimerHome)
 for _,pair in ipairs({{1024,32},{1152,128},{1280,64},{1366,64},{1441,128},{1920,64},{2560,64}}) do
     screenWidth=pair[1];update(1.1);checkLayout(pair[2],100,40)
     assert(c.Open.x+40<=screenWidth/2-334)
 end
 lookup=true;queueHeight,clockWidth,clockHeight=64,96,44
 update(1.1);checkLayout(64,96,44)
+assert(c.TimerLayer.parent==clock)
 assert(#sends==0 and #messages==0)
 print("PASS timer position, wrapped rows, hidden queue, clock width and fallback at seven screen widths")
 timer(40/180);update(0.1);c.Open.click()
@@ -123,8 +152,12 @@ local function start(n)
     timer(0.6/n);update(0.2)
 end
 start(70);assert(#sends==1)
+world.hidden=true
 start(180);assert(#sends==2 and sends[2].left==90)
+assert(not visible(c.Open) and not visible(c.Panel))
 timer(90/180);update(0.2)
+world.hidden=false
+assert(visible(c.Open) and not visible(c.Panel))
 for i=1,20 do timer((90+i)/180);update(0.2) end
 assert(#sends==2 and #messages==2)
 c.Open.click();reject("0","90")
@@ -138,6 +171,7 @@ update(0.2);assert(c.Panel.hidden)
 timer(0.3);update(0.2);c.Open.click();c.Now15.click();assert(#sends==4)
 update(4.5);assert(c.Open.hidden and #alerts>0)
 isHost=false;ev.hostChanged();assert(not timer and not update and c.Open.hidden)
+assert(c.TimerLayer.parent==c.TimerHome)
 isHost=true;ev.hostChanged();start(180);assert(#sends==4)
 c.Open.click();c.Cap120.click();c.Open.click();reject("0","120")
 for _,value in ipairs({"30","999"}) do
@@ -146,6 +180,8 @@ for _,value in ipairs({"30","999"}) do
 end
 print("PASS invalid seconds restore default, preset and custom values without changing timer or chat")
 ev.unload();assert(not timer and not update and c.Open.hidden)
+assert(c.TimerLayer.parent==c.TimerHome)
+print("PASS shared clock layer, inherited hiding, background cap, detach and fallback")
 gameTurn=0;length=180;ev.loaded();timer(20/180);update(0.2)
 c.Open.click();assert(c.Now30.alpha<1 and c.Opening.hidden);c.Cap90.click();assert(#sends==4)
 start(180);assert(#sends==5 and sends[5].turn==1 and sends[5].left==90)

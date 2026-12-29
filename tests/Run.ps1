@@ -43,6 +43,10 @@ return 'PASS DLL rejects a non-game process'
 if($result -notlike 'PASS *'){throw $result}
 $result
 $ui=[xml][IO.File]::ReadAllText("$Package\C5MLHostTimerInGame.xml")
+$layer=$ui.SelectSingleNode('/Context/Container[@ID="TimerHome"]/Container[@ID="TimerLayer" and @Anchor="C,B"]')
+if(!$layer -or !$layer.SelectSingleNode('GridButton[@ID="Open"]') -or !$layer.SelectSingleNode('Grid[@ID="Panel"]')){
+    throw 'Both timer controls must belong to the movable clock layer'
+}
 $open=$ui.SelectSingleNode('//GridButton[@ID="Open" and @Anchor="C,B"]')
 if(!$open -or $open.Size -ne '80,32' -or !$ui.SelectSingleNode('//Grid[@ID="Panel" and @Anchor="C,B"]')){throw 'Timer layout anchors'}
 $seconds=$ui.SelectSingleNode('//EditBox[@ID="Seconds" and @EditMode="1" and @NumberInput="1" and @MaxLength="3"]')
