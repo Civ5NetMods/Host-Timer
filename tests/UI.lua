@@ -144,7 +144,9 @@ assert(c.Seconds:GetText()=="90")
 for _,bad in ipairs({"","0","14","15","29","1000","1e2","abc","1.5"}) do reject(bad,"90") end
 c.Now30.click()
 assert(#sends==1 and sends[1].left==30 and #messages==0)
-timer(150/180);update(0.2);assert(#messages==1)
+-- The confirmation can arrive after another second has ticked away.
+timer(151.2/180);update(1.3);assert(#messages==1)
+assert(messages[1]:find("Host Timer • Таймер текущего хода сокращён до 30 с[ENDCOLOR]",1,true))
 c.Open.click();assert(c.Now15.alpha<1);c.Now15.click();assert(#sends==1 and alerts[#alerts]:find("уже сокращён"))
 c.Cap90.click();assert(#messages==2 and #sends==1)
 local function start(n)
@@ -296,6 +298,29 @@ for _,fixed in ipairs({0,180}) do
 end
 fixedSeconds=0
 print("PASS immediate 30/60/90, 15 blocked, follow-up after confirmed cap, both timer modes")
+-- Turn 66: set a future cap, then manually shorten only this turn.
+gameTurn=66;length=139;ev.loaded()
+local previous=#sends
+tick(4);update(0.2);c.Open.click();c.Cap90.click()
+tick(38);update(0.2);c.Open.click();c.Now30.click()
+assert(#sends==previous+1 and sends[#sends].left==30)
+tick(109.1);update(0.2)
+assert(messages[#messages]:find("Таймер текущего хода сокращён до 30 с",1,true))
+local announced=#messages
+start(139);assert(#sends==previous+2 and sends[#sends].left==90)
+tick(49.8);update(0.2)
+-- Foreground updates resume late on turns 68 and 70.
+for i,delay in ipairs({9.9,17.9}) do
+    local sent=#sends
+    gameTurn=gameTurn+1
+    for j=0,17 do tick(delay+0.2*j);update(0.2) end
+    assert(#sends==sent and c.OpenText.text=="90 с")
+    start(142);assert(#sends==sent+1 and sends[#sends].left==90)
+    tick(52.8);update(0.2)
+end
+assert(#messages==announced)
+ev.unload()
+print("PASS manual 30 s preserves the 90 s cap through late turns 68 and 70")
 language="en_US";attach();ev=input.events
 gameTurn=20;ev.loaded();c.Open.click()
 assert(c.Title.text=="Host Timer")
@@ -304,6 +329,8 @@ gameTurn=21;tick(8);update(0.2);c.Open.click();c.Now15.click()
 assert(alerts[#alerts]:find("Wait 7 s"))
 reject("29","90");assert(alerts[#alerts]:find("30 to 999"))
 c.Cap60.click();assert(messages[#messages]:find("Host Timer • Next turns capped at 60 s"))
+c.Open.click();c.Now30.click();tick(113.2);update(1.3)
+assert(messages[#messages]:find("Host Timer • This turn's timer was shortened to 30 s",1,true))
 ev.unload()
 print("PASS English panel, manual wait, cap minimum and formatted public chat")
 return "PASS timer controls, chat, auto cap, no increase, stale state, timeout and ownership"

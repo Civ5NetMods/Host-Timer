@@ -250,7 +250,8 @@ local function update(dt)
            received.elapsed-r.before>(now-r.at)+0.12 then
             request=nil
             if not r.auto then
-                announce(tr("До конца хода осталось ","Time remaining ")..math.ceil(remaining())..unit)
+                announce(string.format(tr("Таймер текущего хода сокращён до %d с",
+                    "This turn's timer was shortened to %d s"),r.left))
             end
         elseif now-r.at>=4 then
             log("no local confirmation, disabled")
