@@ -14,7 +14,7 @@ local prefix="Host Timer • "
 local minCap,waitSeconds,firstTurn=30,15,21
 local fixed,opening,manualUsed,advance
 local active,opened,turn,panelTurn,cap,autoDone,received,request,locked
-local lateSince,attempted
+local lateSince,attempted,background
 local now,refresh=0,0
 local nextLayout,buttonX,buttonY,panelY=0
 local mpPath="/InGame/WorldView/MPTurnPanel/"
@@ -86,6 +86,19 @@ end
 local function host()
     return active and entry.timerOwner==token and entry.enabled and entry.state=="ready"
         and entry.module==api and Game.IsNetworkMultiPlayer() and Matchmaking.IsHost()
+end
+local function stopBackground()
+    if background and entry.timerOwner==token then api.SetCap(0,0,0) end
+    background=nil
+end
+local function armBackground()
+    stopBackground()
+    if cap and api.SetCap and api.Heartbeat then
+        local id=Game.GetActivePlayer()
+        if Players[id] and Players[id]:IsSimultaneousTurns() then
+            background=api.SetCap(id,turn,cap)==1
+        end
+    end
 end
 local function close()
     opened=false
@@ -160,7 +173,8 @@ local function manualReason(seconds)
     if opening then return "opening" end
     if Game.GetElapsedGameTurns()==0 then return "zero" end
     if manualUsed then return "used" end
-    if request or (cap and not autoDone and received and received.length>cap) then return "pending" end
+    if request or (cap and not autoDone and received and received.length>cap) or
+        (received and received.elapsed<advance) then return "pending" end
     if not usable() or panelTurn~=turn then return "stale" end
     -- The game adds the removed time to its clock when applying the cap.
     if remaining()<seconds+1 then return "short" end
@@ -240,9 +254,17 @@ local function update(dt)
     now=now+dt
     if now<refresh then return end
     refresh=now+0.1
-    if not host() then close();C.Open:SetHide(true);return end
+    if not host() then stopBackground();close();C.Open:SetHide(true);return end
     if not locked and now>=nextLayout then placeButton() end
     changeTurn()
+    -- Network updates can keep running while the UI is suspended. Adopt
+    -- the clock offset before deciding whether to send from this context.
+    if background then
+        local shift=api.Heartbeat(turn)
+        if shift>0 and not autoDone then
+            autoDone,advance=true,shift
+        end
+    end
     if request then
         local r=request
         if received and received~=r.sample and received.length==r.length and
@@ -256,6 +278,7 @@ local function update(dt)
         elseif now-r.at>=4 then
             log("no local confirmation, disabled")
             request,locked,cap=nil,true,nil
+            stopBackground()
             close();caption();C.Open:SetHide(true)
             tell(tr("Таймер не подтвердил изменение. Мод остановлен.","No timer confirmation. Changes disabled."))
             return
@@ -298,6 +321,7 @@ local function choose(value)
     if value~=cap then
         cap=value
         autoDone=true
+        armBackground()
         caption()
         announce(cap and (tr("Со следующего хода лимит ","Next turns capped at ")..cap..unit)
             or tr("Со следующего хода действует обычный таймер.","Normal timer from the next turn."))
@@ -343,6 +367,7 @@ local function initUI()
     caption()
 end
 local function stop()
+    stopBackground()
     if active then
         active=false
         Events.EndTurnTimerUpdate.Remove(sample)

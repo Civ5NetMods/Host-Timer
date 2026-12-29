@@ -1,4 +1,5 @@
 #include "Layout.h"
+#include "Hooks.h"
 #define API __declspec(dllimport)
 typedef struct lua_State VM;
 API void lua_createtable(VM *,int,int);
@@ -9,6 +10,7 @@ API void lua_pushcclosure(VM *,int (*)(VM *),int);
 API int lua_tointeger(VM *,int);
 API void *__stdcall GetModuleHandleW(const unsigned short *);
 API U __stdcall GetTickCount(void);
+API U __stdcall GetCurrentThreadId(void);
 int _fltused=0;
 static Path path;
 static U base,lastSend,lastTurn,lastAutomatic;
@@ -25,16 +27,20 @@ static void *image(U fn){
     return m.allocation;
 }
 static U readAt(U r){return *(const U *)(base+r);}
-static int init(void){
+static int initImage(const CivImage *i){
     if(!initialized){
-        CivImage i;
-        base=(U)GetModuleHandleW(0);
-        available=ciLoaded(&i,(void *)base)&&resolve(&i,&path)&&
-            ciReadable(i.bytes,path.manager,4)&&ciReadable(i.bytes,path.context,4)&&
-            ciReadable(i.bytes,path.ended,16)&&ciReadable(i.bytes,path.count-4,36);
+        base=i->origin;
+        available=resolve(i,&path)&&
+            ciReadable(i->bytes,path.manager,4)&&ciReadable(i->bytes,path.context,4)&&
+            ciReadable(i->bytes,path.ended,16)&&ciReadable(i->bytes,path.count-4,36);
         initialized=1;
     }
-    return available;
+    return available && base==i->origin;
+}
+static int init(void){
+    if(initialized)return available;
+    CivImage i;
+    return ciLoaded(&i,GetModuleHandleW(0)) && initImage(&i);
 }
 static int roster(const U *p,U host){
     // The host is a recipient even when every opponent is AI.
@@ -71,7 +77,24 @@ static U *methods(U *obj,U last){
     U *v=valid(obj,4)?(U *)obj[0]:0;
     return valid(v,(last+1)*4)&&image(v[1])?v:0;
 }
-static const char *clocks(U host,U turn,float *player,float *world){
+// Win32 SDK ICvGameContext1::GetPreGame and ICvPreGame1::endTurnTimerLength.
+// The core sets this value immediately before reporting timer progress.
+static U duration(void){
+    typedef U *(__cdecl *Context)(void);
+    U get=readAt(path.context);
+    if(!image(get))return 0;
+    U *context=((Context)get)(),*v=methods(context,7);
+    if(!v)return 0;
+    U *pre=image(v[7])?((Query)v[7])(context):0;
+    ((Drop)v[1])(context);
+    U *pg=methods(pre,26);
+    if(!pg)return 0;
+    typedef float (__stdcall *Length)(U *);
+    float length=image(pg[26])?((Length)pg[26])(pre):0;
+    ((Drop)pg[1])(pre);
+    return length>=1 && length<=86400 && (float)(U)length==length?(U)length:0;
+}
+static const char *clocks(U host,U turn,float *player,float *world,U *limit){
     if(!image(readAt(path.context)))return "context";
     U *game=0;
     ((Game)(base+path.game))(&game);
@@ -86,7 +109,10 @@ static const char *clocks(U host,U turn,float *player,float *world){
         U *g=((Query)(base+path.game2))(game);
         U *q=methods(g,83);
         if(!q||!image(q[83]))error="clock";
-        else ((Clock)q[83])(g,player,world);
+        else{
+            ((Clock)q[83])(g,player,world);
+            if(limit)*limit=duration();
+        }
         if(q)((Drop)q[1])(g);
     }
     ((Drop)v[1])(game);
@@ -106,8 +132,8 @@ static int plan(U limit,U elapsedMs,U left,U automatic,float *player,float *worl
     *player+=add;*world+=add;
     return 1;
 }
-// Return the failed check to Lua, or NULL after sending once.
-static const char *sendLimit(U host,U turn,U limit,U elapsedMs,U left,U automatic){
+// Background and UI share the same validation, dispatch and cooldown.
+static const char *sendClock(U host,U turn,U limit,U elapsedMs,U left,U automatic,float progress,U *shift){
     U now=GetTickCount();
     if(!init())return "layout";
     if(turn>=0x7fffffffu||!turn)return "turn";
@@ -119,8 +145,14 @@ static const char *sendLimit(U host,U turn,U limit,U elapsedMs,U left,U automati
     const char *error=session(host,turn,&s);
     if(error)return error;
     float player=0,world=0;
-    error=clocks(host,turn,&player,&world);
+    error=clocks(host,turn,&player,&world,shift?&limit:0);
     if(error)return error;
+    if(shift){
+        if(!limit || !(progress>0 && progress<1))return "timing";
+        elapsedMs=(U)(progress*(float)limit*1000.0f+0.5f);
+        if(limit<=left && world>0 && world<=3 && elapsedMs<=3000 &&
+           world>=progress*limit-0.75f && world<=progress*limit+0.75f)return 0;
+    }
     if(!plan(limit,elapsedMs,left,automatic,&player,&world))return "timing";
     U msg[14]={0};
     if(((Build)(base+path.create))(msg,player,world)!=msg||msg[0]!=base+path.table||
@@ -132,8 +164,16 @@ static const char *sendLimit(U host,U turn,U limit,U elapsedMs,U left,U automati
     // The game's broadcast includes loopback. Do not separately advance
     // the local clock or touch the completion flags.
     lastSend=now;lastTurn=turn;lastAutomatic=automatic;
+    if(shift)*shift=limit-left;
     ((Broadcast)readAt(path.session+0x4c))(s,msg,1);
     return 0;
+}
+#include "Background.h"
+static const char *sendLimit(U host,U turn,U limit,U elapsedMs,U left,U automatic){
+    if(automatic && watch.sent==turn && watch.shift)return "cooldown";
+    const char *error=sendClock(host,turn,limit,elapsedMs,left,automatic,0,0);
+    if(!error && watch.cap)watch.through=turn;
+    return error;
 }
 static int status(VM *L){lua_pushinteger(L,init());return 1;}
 static int sendTime(VM *L){
@@ -150,7 +190,9 @@ static int sendTime(VM *L){
 }
 static int idle(VM *L){lua_pushinteger(L,!dispatching);return 1;}
 __declspec(dllexport) int luaopen_Civ5HostTimer(VM *L){
-    lua_createtable(L,0,3);
+    lua_createtable(L,0,5);
+    lua_pushcclosure(L,configure,0);lua_setfield(L,-2,"SetCap");
+    lua_pushcclosure(L,heartbeat,0);lua_setfield(L,-2,"Heartbeat");
     lua_pushcclosure(L,status,0);lua_setfield(L,-2,"Available");
     lua_pushcclosure(L,sendTime,0);lua_setfield(L,-2,"Shorten");
     lua_pushcclosure(L,idle,0);lua_setfield(L,-2,"C5MLCanToggle");

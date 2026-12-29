@@ -27,7 +27,7 @@ if(!$llvm){$llvm=Split-Path (Get-Command llvm-dlltool.exe).Source}
 Push-Location -LiteralPath $out
 try{
     @('LIBRARY lua51_Win32.dll','EXPORTS','lua_createtable','lua_setfield','lua_pushinteger','lua_pushstring','lua_pushcclosure','lua_tointeger')|Set-Content Lua.def -Encoding ASCII
-    @('LIBRARY kernel32.dll','EXPORTS','GetTickCount@0','GetModuleHandleW@4','VirtualQuery@12')|Set-Content Kernel.def -Encoding ASCII
+    @('LIBRARY kernel32.dll','EXPORTS','GetTickCount@0','GetCurrentThreadId@0','GetModuleHandleW@4','VirtualQuery@12')|Set-Content Kernel.def -Encoding ASCII
     foreach($lib in 'Lua','Kernel'){
         & "$llvm\llvm-dlltool.exe" -m i386 -k -d "$lib.def" -l "$lib.lib"
         if($LASTEXITCODE){throw "Import $lib"}

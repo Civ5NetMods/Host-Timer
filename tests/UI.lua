@@ -321,6 +321,44 @@ end
 assert(#messages==announced)
 ev.unload()
 print("PASS manual 30 s preserves the 90 s cap through late turns 68 and 70")
+-- Shared hooks are available. No Lua update runs during the background
+-- turns, then the native observer hands the current turn's offset to Lua.
+local armed,applied,shift
+function input.entry.module.SetCap(id,t,value)
+    assert(id==0 and (value==0 or t==gameTurn))
+    armed,applied,shift=value,nil,nil
+    return value==0 and 0 or 1
+end
+function input.entry.module.Heartbeat(t)
+    assert(armed and armed>0 and t==gameTurn)
+    return t==applied and shift or 0
+end
+gameTurn=66;length=139;ev.loaded();tick(4);update(0.2)
+c.Open.click();c.Cap90.click();assert(armed==90)
+tick(38);update(0.2);c.Open.click();c.Now30.click()
+tick(109.1);update(0.2);assert(armed==90)
+local sent,chatBefore,noticeBefore=#sends,#messages,#alerts
+for _,t in ipairs({68,70}) do
+    gameTurn=t;length=142;applied=t;shift=52
+    tick(0.2);update(0.2) -- a queued sample preceding local delivery
+    c.Open.click();c.Now30.click()
+    assert(#sends==sent and #alerts==noticeBefore+1 and alerts[#alerts]:find("ещё применяет"))
+    noticeBefore=#alerts
+    tick(shift+10);update(0.2);assert(c.Now15.alpha<1)
+    tick(shift+17.9);update(0.2);assert(c.Now15.alpha==1)
+    for i=1,20 do tick(shift+18+i*0.2);update(0.2) end
+    assert(#sends==sent and #messages==chatBefore and #alerts==noticeBefore)
+    c.Close.click()
+end
+c.Open.click();c.Now30.click();assert(#sends==sent+1)
+tick(112.2);update(0.2);start(142)
+assert(#sends==sent+2 and sends[#sends].left==90)
+tick(52.75);update(0.2);c.Open.click();c.Clear.click()
+assert(armed==0)
+c.Open.click();c.Cap120.click();assert(armed==120)
+isHost=false;ev.hostChanged();assert(armed==0 and not timer and not update)
+isHost=true;ev.loaded();c.Open.click();c.Cap60.click();ev.unload();assert(armed==0)
+print("PASS background handoff, no replay, real 15 s gate, manual cut, foreground cap, reset and migration")
 language="en_US";attach();ev=input.events
 gameTurn=20;ev.loaded();c.Open.click()
 assert(c.Title.text=="Host Timer")

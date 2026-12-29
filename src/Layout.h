@@ -2,7 +2,7 @@
 #include "Civ5Image.h"
 typedef unsigned U;
 typedef struct {
-    U create,table,game,game2,context,session,manager,ai,ended,count,broadcast;
+    U create,table,game,game2,context,session,manager,ai,ended,count,broadcast,slice;
 } Path;
 static int guid(const CivImage *i,U p){
     static const U id[]={0x19ee7781,0x414ec484,0x4eb7c997,0x7e6e04bf};
@@ -60,7 +60,7 @@ static int slicePath(const CivImage *i,U s,Path *d){
     if(((count|mgr|ended)&3)||!ciIn(i->data,count-4,36)||!ciIn(i->data,mgr,4)||
        !ciIn(i->data,ended,16)||ended+12!=ai||ciAbs(i,s+194)!=count-4||
        ciAbs(i,s+74)!=count||ciAbs(i,s+782)!=count||ciAbs(i,s+776)!=count-4)return 0;
-    d->count=count;d->ai=ai;d->ended=ended;d->manager=mgr;
+    d->count=count;d->ai=ai;d->ended=ended;d->manager=mgr;d->slice=s;
     return 1;
 }
 static int resolve(const CivImage *i,Path *out){
@@ -95,4 +95,51 @@ static int resolve(const CivImage *i,Path *out){
     U current=ciAbs(i,d.session+0x4c);
     if(current!=d.broadcast&&current<i->data.end)return 0;
     *out=d;return 1;
+}
+
+typedef struct {U timer,producer,frame,update;} Observers;
+// Identify the timer event producer by the type and layout of its queue.
+static U timerSlot(const CivImage *i){
+    static const unsigned short update[]={1},reserve[]={1,13,42};
+    U found=0;
+    for(U p=i->code.start;p<=i->code.end-8;p++){
+        if(ciWord(i->bytes+p)!=0xe904e983)continue;
+        U fn=ciCall(i,p+3);
+        if(!ciShape(i,fn,18,0xd9f6fc20,CIV_MOVES(update)))continue;
+        U r=ciCall(i,fn);
+        if(!ciShape(i,r,83,0x048bd0d0,CIV_MOVES(reserve)))continue;
+        U queue=ciAbs(i,r+1),slot=ciSingleSlot(i,p);
+        if(!slot || !ciIn(i->ro,ciAbs(i,r+42),4) || (queue&3) ||
+           !ciIn(i->data,queue,0x1001004) || ciAbs(i,r+13)!=queue+0xc80)continue;
+        if(found)return 0;
+        found=slot;
+    }
+    return found;
+}
+// NetProxy must poll the same manager and send the same turn slice we
+// already validated, including the readiness check and the slice counter.
+static U frameSlot(const CivImage *i,const Path *d){
+    static const unsigned short frame[]={1,12,20},send[]={1,29,44},item[]={2,16,21,32,45,54,60,65,71};
+    U found=0;
+    for(U slot=i->ro.start;slot<=i->ro.end-4;slot+=4){
+        U f=ciAbs(i,slot);
+        if(!ciIn(i->code,f,27) || i->bytes[f]!=0xe8 ||
+           !ciShape(i,f,27,0x4d555b1a,CIV_MOVES(frame)) || ciAbs(i,f+12)!=d->manager ||
+           !ciShape(i,ciCall(i,f+19),32,0x04afe126,0,0))continue;
+        U s=ciCall(i,f),a=s+167;
+        if(!ciShape(i,s,51,0x8e4b5099,CIV_MOVES(send)) || !ciIn(i->code,s,253) ||
+           ciAbs(i,s+29)!=d->manager || ciCall(i,s+43)!=ciCall(i,d->slice+31) ||
+           ciAbs(i,s+60)!=d->count+5 || !ciShape(i,a,86,0xf81563b5,CIV_MOVES(item)) ||
+           ciAbs(i,a+2)!=d->count+4 || ciAbs(i,a+21)!=d->count-4 || ciAbs(i,a+32)!=d->manager ||
+           ciAbs(i,a+65)!=d->count+24)continue;
+        U table=ciAbs(i,a+45);
+        if(!ciIn(i->ro,table,20) || ciAbs(i,table+16)!=d->slice)continue;
+        if(found)return 0;
+        found=slot;
+    }
+    return found;
+}
+static Observers observers(const CivImage *i,const Path *d){
+    U timer=timerSlot(i),frame=frameSlot(i,d);
+    return (Observers){timer,timer?ciAbs(i,timer):0,frame,frame?ciAbs(i,frame):0};
 }

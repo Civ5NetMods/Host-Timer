@@ -3,10 +3,15 @@
 #define CHECK(a) do{if(!(a))return __LINE__;}while(0)
 static void put(CivByte *at,U v){__builtin_memcpy(at,&v,4);}
 // Exercise the actual dispatch code using only local stubs.
-static U mainGame[84],obj,paused,releases,sends;
-static float elapsed,expectedWorld;
+static U mainGame[84],obj,paused,releases,sends,gameTurn;
+static U preTable[27],pre,ctxTable[9],ctx,preDrops,ctxDrops;
+static float elapsed,expectedWorld,turnLength;
 static U __stdcall mockHost(U *p){return p==&obj?0:64;}
-static U __stdcall mockTurn(U *p){return p==&obj?8:0;}
+static U __stdcall mockTurn(U *p){return p==&obj?gameTurn:0;}
+static U *__stdcall mockPreGame(U *p){return p==&ctx?&pre:0;}
+static U *__cdecl mockContext(void){return &ctx;}
+static float __stdcall mockLength(U *p){return p==&pre?turnLength:0;}
+static void __stdcall mockRelease(U *p){if(p==&pre)++preDrops;if(p==&ctx)++ctxDrops;}
 static unsigned char __stdcall mockNetwork(U *p){return p==&obj;}
 static unsigned char __stdcall mockPause(U *p){return p==&obj&&paused;}
 static void __stdcall mockDrop(U *p){if(p==&obj)releases++;}
@@ -28,6 +33,12 @@ static void __thiscall mockSend(U *s,U *m,U all){
 static int shorten(U host,U turn,U limit,U elapsedMs,U left,U automatic){
     return sendLimit(host,turn,limit,elapsedMs,left,automatic)==0;
 }
+static void tick(float progress,U now){
+    C5MLCall event={0};
+    __builtin_memcpy(event.args,&progress,4);
+    progressEvent(&event);
+    backgroundTick(now);
+}
 static int fakeSession(void){
     static U manager[76],players[10],sessionData[34],methodsTable[20],count[10];
     static U context,managerRef,ai,ended;
@@ -38,7 +49,7 @@ static int fakeSession(void){
     context=(U)mockGame;managerRef=(U)manager;manager[0]=(U)sessionData;
     methodsTable[19]=(U)mockSend;sessionData[0]=(U)methodsTable;sessionData[8]=(U)players;
     players[9]=5;count[1]=256;ai=8;ended=7;
-    elapsed=40;expectedWorld=150;
+    gameTurn=8;elapsed=40;expectedWorld=150;
     obj=(U)mainGame;mainGame[1]=(U)mockDrop;mainGame[3]=(U)mockHost;mainGame[5]=(U)mockTurn;
     mainGame[18]=(U)mockTurn;mainGame[49]=(U)mockNetwork;mainGame[51]=(U)mockPause;
     mainGame[83]=(U)mockClock;
@@ -94,6 +105,46 @@ static int fakeSession(void){
         lastTurn=7;elapsed=0.015625f;expectedWorld=(float)(180-left);
         CHECK(shorten(0,8,180,16,left,0)&&sends==9+left/30);
     }
+    // Keep the UI asleep for ten consecutive turns. The real dispatch
+    // must use each new duration, and must preserve the player clock delta.
+    ctxTable[1]=(U)mockRelease;ctxTable[7]=(U)mockPreGame;
+    ctx=(U)ctxTable;context=(U)mockContext;
+    preTable[1]=(U)mockRelease;preTable[26]=(U)mockLength;pre=(U)preTable;
+    preDrops=ctxDrops=0;
+    bound(1u<<ClockGroup);setCap(0,8,90,100);CHECK(!watch.cap);
+    bound(AllGroups);setCap(0,8,90,100);
+    U before=sends;
+    elapsed=0.625f;turnLength=139;expectedWorld=49.625f;
+    tick(elapsed/turnLength,500);CHECK(!preDrops && watch.through==8);
+    gameTurn=ai=9;
+    tick(elapsed/turnLength,200);CHECK(!preDrops);
+    backgroundTick(800);CHECK(!preDrops);
+    paused=1;tick(elapsed/turnLength,810);paused=0;
+    manager[74]=4;tick(elapsed/turnLength,820);manager[74]=0;
+    players[2]=1;tick(elapsed/turnLength,830);players[2]=0;
+    ended=ai;tick(elapsed/turnLength,840);ended=8;
+    ai=10;tick(elapsed/turnLength,850);ai=9;
+    CHECK(!preDrops && sends==before);
+    tick(0.06f,900);CHECK(preDrops==1 && sends==before);
+    elapsed=3.1f;tick(elapsed/turnLength,950);CHECK(sends==before);
+    elapsed=0.625f;
+    for(U t=9;t<19;t++){
+        gameTurn=ai=t;
+        turnLength=t%2?139:142;expectedWorld=turnLength-90+elapsed;
+        tick(elapsed/turnLength,1000+t*1000);
+        CHECK(sends==before+t-8 && watch.sent==t && watch.shift==(U)turnLength-90);
+        tick(elapsed/turnLength,1001+t*1000);
+        lastSend=0; // the time-based cooldown alone must not guard this case
+        CHECK(!shorten(0,t,(U)turnLength,625,90,1) && sends==before+t-8);
+    }
+    CHECK(preDrops==12 && ctxDrops==preDrops);
+    gameTurn=ai=19;turnLength=75;tick(elapsed/turnLength,21000);
+    CHECK(watch.through==19 && watch.sent==18 && sends==before+10);
+    gameTurn=ai=20;turnLength=142;expectedWorld=52.625f;
+    CHECK(shorten(0,20,142,625,90,1));
+    tick(elapsed/turnLength,22000);CHECK(sends==before+11);
+    resetWatch();gameTurn=ai=21;tick(elapsed/turnLength,23000);
+    CHECK(!watch.cap && sends==before+11);
     return 0;
 }
 __declspec(dllexport) int Check(CivByte *b,U size,U sessionVA){
@@ -102,6 +153,20 @@ __declspec(dllexport) int Check(CivByte *b,U size,U sessionVA){
     CHECK(ciSections(&i,b,origin,size));
     CHECK(resolve(&i,&p));
     CHECK(origin+p.session==sessionVA);
+    Observers hooks=observers(&i,&p);
+    CHECK(hooks.frame && hooks.update);
+    CHECK(hooks.timer && hooks.producer);
+    U slots[]={hooks.frame,hooks.timer};
+    for(U k=0;k<2;k++){
+        U site=slots[k],fn=ciAbs(&i,site);
+        b[fn]^=1;
+        CHECK(!(k?timerSlot(&i):frameSlot(&i,&p)));
+        b[fn]^=1;
+        U spare=i.ro.start,old=ciWord(b+spare);
+        put(b+spare,origin+fn);
+        CHECK(!(k?timerSlot(&i):frameSlot(&i,&p)));
+        put(b+spare,old);
+    }
     U bad[]={p.create+2,p.game+7,p.game2+1,ciAbs(&i,p.table+16)+100,p.broadcast+16};
     for(U k=0;k<sizeof bad/sizeof *bad;k++){
         Path reject;
