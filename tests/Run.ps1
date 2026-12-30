@@ -36,6 +36,7 @@ foreach($sample in @(
 $result=[PathVM]::Check(@"
 local open=assert(package.loadlib([[$native]],'luaopen_Civ5HostTimer'))
 local api=open()
+assert(select("#",api.Heartbeat(25))==2)
 assert(not api.TurnState(1,25) and not api.TurnState(0,26))
 local used,shift,before,age,length,bg,pending,left=api.TurnState(0,25)
 assert(used==1 and shift==82 and before==97000 and age>=0 and length==142)

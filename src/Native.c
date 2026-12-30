@@ -45,11 +45,11 @@ static void __thiscall mockSend(U *s,U *m,U all){
 static int shorten(U host,U turn,U limit,U elapsedMs,U left,U automatic){
     return sendLimit(host,turn,limit,elapsedMs,left,automatic)==0;
 }
-static void tick(float progress,U now){
+static void tick(float progress){
     C5MLCall event={0};
     __builtin_memcpy(event.args,&progress,4);
     progressEvent(&event);
-    backgroundTick(now);
+    backgroundTick();
 }
 static int fakeSession(void){
     static U manager[76],players[10],sessionData[34],methodsTable[20],count[10];
@@ -131,79 +131,79 @@ static int fakeSession(void){
     ctx=(U)ctxTable;context=(U)mockContext;
     preTable[1]=(U)mockRelease;preTable[26]=(U)mockLength;pre=(U)preTable;
     preDrops=ctxDrops=0;
-    bound(1u<<ClockGroup);setCap(0,8,90,0,100);CHECK(!watch.cap);
+    bound(1u<<ClockGroup);setCap(0,8,90,0);CHECK(!watch.cap);
     bound(AllGroups);
     windowAvailable=windowThread=iconic=restoreDuringRead=0;
-    setCap(0,8,90,0,100);CHECK(!watch.cap);
+    setCap(0,8,90,0);CHECK(!watch.cap);
     windowAvailable=1;
-    setCap(0,8,90,0,100);CHECK(!watch.cap);
+    setCap(0,8,90,0);CHECK(!watch.cap);
     windowThread=GetCurrentThreadId();
-    setCap(0,8,90,0,100);CHECK(watch.cap && watch.window==&fakeWindow);
+    setCap(0,8,90,0);CHECK(watch.cap && watch.window==&fakeWindow);
     U before=sends;
     elapsed=0.625f;turnLength=139;expectedWorld=49.625f;
-    tick(elapsed/turnLength,500);CHECK(!preDrops && watch.through==8);
+    tick(elapsed/turnLength);CHECK(!preDrops && watch.through==8);
     gameTurn=ai=9;
-    // Visible, no UI heartbeat for several seconds, even after losing focus.
+    // Visible, even after losing focus and missing many UI frames.
     windowAvailable=0;
     U reads=releases;
-    for(U t=200;t<5000;t+=16)tick(elapsed/turnLength,t);
-    CHECK(!preDrops && releases==reads && sends==before && head==0);
+    for(U t=200;t<5000;t+=16)tick(elapsed/turnLength);
+    CHECK(!preDrops && releases==reads && sends==before);
     iconic=1;windowThread=0;
-    tick(elapsed/turnLength,5001);CHECK(releases==reads && sends==before);
+    tick(elapsed/turnLength);CHECK(releases==reads && sends==before);
     windowThread=GetCurrentThreadId();
-    backgroundTick(5002);CHECK(!preDrops); // discarded sample cannot be replayed
-    paused=1;tick(elapsed/turnLength,810);paused=0;
-    manager[74]=4;tick(elapsed/turnLength,820);manager[74]=0;
-    players[2]=1;tick(elapsed/turnLength,830);players[2]=0;
-    ended=ai;tick(elapsed/turnLength,840);ended=8;
-    ai=10;tick(elapsed/turnLength,850);ai=9;
+    backgroundTick();CHECK(!preDrops); // discarded sample cannot be replayed
+    paused=1;tick(elapsed/turnLength);paused=0;
+    manager[74]=4;tick(elapsed/turnLength);manager[74]=0;
+    players[2]=1;tick(elapsed/turnLength);players[2]=0;
+    ended=ai;tick(elapsed/turnLength);ended=8;
+    ai=10;tick(elapsed/turnLength);ai=9;
     CHECK(!preDrops && sends==before);
-    tick(0.06f,900);CHECK(preDrops==1 && sends==before);
-    elapsed=3.1f;tick(elapsed/turnLength,950);CHECK(sends==before);
+    tick(0.06f);CHECK(preDrops==1 && sends==before);
+    elapsed=3.1f;tick(elapsed/turnLength);CHECK(sends==before);
     elapsed=0.625f;
     for(U t=9;t<19;t++){
         gameTurn=ai=t;
         turnLength=t%2?139:142;expectedWorld=turnLength-90+elapsed;
-        tick(elapsed/turnLength,1000+t*1000);
+        tick(elapsed/turnLength);
         CHECK(sends==before+t-8 && watch.sent==t && watch.shift==(U)turnLength-90);
-        tick(elapsed/turnLength,1001+t*1000);
+        tick(elapsed/turnLength);
         history.at-=3000; // the time-based cooldown alone must not guard this case
         CHECK(!shorten(0,t,(U)turnLength,625,90,1) && sends==before+t-8);
     }
     CHECK(preDrops==12 && ctxDrops==preDrops);
-    gameTurn=ai=19;turnLength=75;tick(elapsed/turnLength,21000);
+    gameTurn=ai=19;turnLength=75;tick(elapsed/turnLength);
     CHECK(watch.through==19 && watch.sent==18 && sends==before+10);
     gameTurn=ai=20;turnLength=142;expectedWorld=52.625f;
     CHECK(!shorten(0,20,142,625,90,1));
     restoreDuringRead=1;
-    tick(elapsed/turnLength,21900);
+    tick(elapsed/turnLength);
     CHECK(!iconic && watch.through==19 && sends==before+10);
     restoreDuringRead=0;
     CHECK(shorten(0,20,142,625,90,1));
     iconic=1;
-    tick(elapsed/turnLength,22000);CHECK(sends==before+11);
-    // A real minimize is sufficient even with a fresh UI heartbeat.
-    gameTurn=ai=21;watch.heartbeat=22999;
-    tick(elapsed/turnLength,22999);CHECK(sends==before+11);
+    tick(elapsed/turnLength);CHECK(sends==before+11);
+    // Only a real minimize enables the background path.
+    gameTurn=ai=21;
+    tick(elapsed/turnLength);CHECK(sends==before+11);
     history.pending=0;
-    tick(elapsed/turnLength,23000);
+    tick(elapsed/turnLength);
     CHECK(sends==before+12 && watch.sent==21 && watch.shift==52);
     iconic=0;history.at-=3000;
     CHECK(!shorten(0,21,142,625,90,1) && sends==before+12);
-    resetWatch();gameTurn=ai=22;iconic=1;tick(elapsed/turnLength,24000);
+    resetWatch();gameTurn=ai=22;iconic=1;tick(elapsed/turnLength);
     CHECK(!watch.cap && !watch.window && sends==before+12);
     windowAvailable=1;
-    setCap(0,21,90,0,24001);
+    setCap(0,21,90,0);
     // Choosing 60 while the 90-second limit is waiting does not consume turn 22.
-    setCap(0,22,60,90,24002);
-    tick(elapsed/turnLength,24003);
+    setCap(0,22,60,90);
+    tick(elapsed/turnLength);
     CHECK(sends==before+13 && history.shift==52 && history.background && history.before==625);
     gameTurn=ai=23;expectedWorld=82.625f;
-    tick(elapsed/turnLength,25000);CHECK(sends==before+14 && history.shift==82);
+    tick(elapsed/turnLength);CHECK(sends==before+14 && history.shift==82);
     gameTurn=ai=24;finishCap(0,24);
-    tick(elapsed/turnLength,26000);CHECK(sends==before+14);
-    gameTurn=ai=25;setCap(0,25,0,60,27000);
-    tick(elapsed/turnLength,27001);CHECK(sends==before+15 && history.shift==82);
+    tick(elapsed/turnLength);CHECK(sends==before+14);
+    gameTurn=ai=25;setCap(0,25,0,60);
+    tick(elapsed/turnLength);CHECK(sends==before+15 && history.shift==82);
     resetWatch();history.at-=4000;iconic=0;
     CHECK(currentHistory(0,25) && history.shift==82 && !history.manual);
     elapsed=85.6f;CHECK(!shorten(0,25,142,85600,15,0));

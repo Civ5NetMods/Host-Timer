@@ -221,9 +221,7 @@ static const char *sendClock(U host,U turn,U limit,U elapsedMs,U left,U automati
 static const char *sendLimit(U host,U turn,U limit,U elapsedMs,U left,U automatic){
     if(automatic && watch.thread && turn<=watch.through)return "cooldown";
     if(automatic && watch.thread && minimized())return "minimized";
-    U started=GetTickCount();
     const char *error=sendClock(host,turn,limit,elapsedMs,left,automatic,0,0);
-    if(automatic && watch.thread)recordAttempt(turn,0,started,error);
     if(!error && watch.thread)watch.through=turn;
     return error;
 }

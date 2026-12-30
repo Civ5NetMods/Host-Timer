@@ -154,9 +154,7 @@ local function confirmRequest()
     if not r or not moved(r) then return end
     request=nil
     if api.Confirmed then api.Confirmed(Game.GetActivePlayer(),turn) end
-    if r.auto then
-        if background then log("local clock confirmed source=ui") end
-    else
+    if not r.auto then
         announce(string.format(tr("Таймер текущего хода сокращён до %d с",
             "This turn's timer was shortened to %d s"),r.left))
     end
@@ -322,12 +320,8 @@ local function update(dt)
     -- confirms that the local copy of the broadcast has taken effect.
     local minimized=false
     if background then
-        local shift,iconic,t,source,gap,cost,result=api.Heartbeat(turn)
+        local shift,iconic=api.Heartbeat(turn)
         minimized=iconic==1
-        if t then
-            log(string.format("auto turn=%d source=%s gapMs=%d costMs=%d result=%s",
-                t,source,gap,cost,result))
-        end
         if shift>0 and advance==0 and not manualUsed then
             restoreTurn()
         end
@@ -336,7 +330,6 @@ local function update(dt)
         local r=awaitShift
         if moved(r) then
             awaitShift=nil
-            log("local clock confirmed source=minimized")
         elseif now-r.at>=4 then
             log("background clock unconfirmed")
             awaitShift=nil

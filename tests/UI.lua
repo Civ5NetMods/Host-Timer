@@ -432,11 +432,11 @@ local function auditStart()
 end
 for _,delay in ipairs({2.8,3.2,5}) do
     auditStart()
-    local n=#sends
+    local n,logSize=#sends,#diagnostics
     tick(0.2);update(0.2);assert(#sends==n+1)
     saved.age=delay*1000
     tick(90.2+delay);update(delay)
-    assert(not c.Open.hidden and saved.pending==0)
+    assert(not c.Open.hidden and saved.pending==0 and #diagnostics==logSize)
     gameTurn=102;tick(0.25);update(0.25)
     assert(#sends==n+2 and sends[#sends].left==90)
     ev.unload()
@@ -495,8 +495,9 @@ auditStart();length=91
 saved={turn=101,manual=0,shift=1,before=100,age=1100,bg=1,pending=0}
 local logSize=#diagnostics
 tick(1.2);update(1.2);assert(#diagnostics==logSize)
+c.Open.click();assert(c.Now30.alpha<1)
 saved.age=1200;tick(2.3);update(0.2)
-assert(#diagnostics==logSize+1 and diagnostics[#diagnostics]:find("confirmed source=minimized"))
+assert(#diagnostics==logSize and c.Now30.alpha==1)
 ev.unload()
 print("PASS final skip, background result after skip and one-second natural countdown")
 api.Shorten=originalShorten
