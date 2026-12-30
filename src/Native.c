@@ -54,7 +54,7 @@ static void tick(float progress,U now){
 static int fakeSession(void){
     static U manager[76],players[10],sessionData[34],methodsTable[20],count[10];
     static U context,managerRef,ai,ended;
-    available=initialized=1;base=paused=releases=sends=lastSend=0;
+    available=initialized=1;base=paused=releases=sends=history.room=0;
     path=(Path){.game=(U)mockGame,.game2=(U)mockQuery,.create=(U)mockBuild,
         .session=(U)methodsTable,.context=(U)&context,.manager=(U)&managerRef,
         .ai=(U)&ai,.ended=(U)&ended,.count=(U)count,.broadcast=(U)mockSend,.table=7};
@@ -73,9 +73,14 @@ static int fakeSession(void){
     paused=1;CHECK(!shorten(0,8,180,40000,30,0));paused=0;
     CHECK(releases==1&&!sends);
     CHECK(shorten(0,8,180,40000,30,0)&&sends==1&&releases==3);
+    history.at-=3000;resetWatch();
+    CHECK(currentHistory(0,8)&&history.manual&&!currentHistory(1,8)&&!currentHistory(0,9));
+    CHECK(!shorten(0,8,180,40000,30,0)&&sends==1);
+    U other[34]={0};other[0]=sessionData[0];other[8]=sessionData[8];
+    manager[0]=(U)other;CHECK(!currentHistory(0,8));manager[0]=(U)sessionData;
     CHECK(!shorten(0,8,180,40000,15,0)&&sends==1);
     // No remote human players. Both paths must still broadcast to the host.
-    lastSend=0;count[1]=0;
+    history.room=0;count[1]=0;
     CHECK(!shorten(0,8,180,40000,30,0));
     players[9]=2;
     CHECK(!shorten(0,8,180,500,90,1));
@@ -91,46 +96,49 @@ static int fakeSession(void){
     ended=8;CHECK(!shorten(0,8,180,40000,30,0));ended=7;
     count[1]=512;CHECK(!shorten(0,8,180,40000,30,0));count[1]=0;
     CHECK(shorten(0,8,180,40000,30,0)&&sends==2);
-    lastSend=0;elapsed=0.5f;expectedWorld=90.5f;
+    history.room=0;elapsed=0.5f;expectedWorld=90.5f;
     CHECK(shorten(0,8,180,500,90,1)&&sends==3);
-    lastSend=0;expectedWorld=13.5f;
+    history.room=0;expectedWorld=13.5f;
     CHECK(!shorten(0,8,43,500,15,1)&&sends==3);
     CHECK(!shorten(0,8,43,500,29,1)&&sends==3);
     elapsed=15;expectedWorld=28;
     CHECK(shorten(0,8,43,15000,15,0)&&sends==4);
-    lastSend=0;elapsed=0.5f;expectedWorld=13.5f;
+    history.room=0;elapsed=0.5f;expectedWorld=13.5f;
     CHECK(shorten(0,8,43,500,30,1)&&sends==5);
-    lastSend=0;elapsed=0;
+    history.room=0;elapsed=0;
     CHECK(!shorten(0,8,43,0,30,1));
     elapsed=0.015625f;expectedWorld=13.015625f;
     CHECK(!shorten(0,8,43,16,15,0));
     CHECK(shorten(0,8,43,16,30,1)&&sends==6);
-    lastSend=0;players[9]=5;count[1]=256;
+    history.room=0;players[9]=5;count[1]=256;
     CHECK(shorten(0,8,43,16,30,1)&&sends==7);
     CHECK(!shorten(0,8,43,16,30,1)&&sends==7);
-    lastSend=0;elapsed=0.25f;expectedWorld=60.25f;
+    history.room=0;elapsed=0.25f;expectedWorld=60.25f;
     CHECK(shorten(0,8,180,250,120,1)&&sends==8);
     elapsed=60.375f;expectedWorld=90;
+    CHECK(!shorten(0,8,180,60375,90,0));
+    history.pending=0;
     CHECK(shorten(0,8,180,60375,90,0)&&sends==9);
     CHECK(!shorten(0,8,180,60375,60,0)&&sends==9);
     for(U left=30;left<=90;left+=30){
-        lastTurn=7;elapsed=0.015625f;expectedWorld=(float)(180-left);
+        history.turn=7;elapsed=0.015625f;expectedWorld=(float)(180-left);
         CHECK(shorten(0,8,180,16,left,0)&&sends==9+left/30);
     }
     // Keep the UI asleep for ten consecutive turns. The real dispatch
     // must use each new duration, and must preserve the player clock delta.
+    history.pending=0;
     ctxTable[1]=(U)mockRelease;ctxTable[7]=(U)mockPreGame;
     ctx=(U)ctxTable;context=(U)mockContext;
     preTable[1]=(U)mockRelease;preTable[26]=(U)mockLength;pre=(U)preTable;
     preDrops=ctxDrops=0;
-    bound(1u<<ClockGroup);setCap(0,8,90,100);CHECK(!watch.cap);
+    bound(1u<<ClockGroup);setCap(0,8,90,0,100);CHECK(!watch.cap);
     bound(AllGroups);
     windowAvailable=windowThread=iconic=restoreDuringRead=0;
-    setCap(0,8,90,100);CHECK(!watch.cap);
+    setCap(0,8,90,0,100);CHECK(!watch.cap);
     windowAvailable=1;
-    setCap(0,8,90,100);CHECK(!watch.cap);
+    setCap(0,8,90,0,100);CHECK(!watch.cap);
     windowThread=GetCurrentThreadId();
-    setCap(0,8,90,100);CHECK(watch.cap && watch.window==&fakeWindow);
+    setCap(0,8,90,0,100);CHECK(watch.cap && watch.window==&fakeWindow);
     U before=sends;
     elapsed=0.625f;turnLength=139;expectedWorld=49.625f;
     tick(elapsed/turnLength,500);CHECK(!preDrops && watch.through==8);
@@ -159,7 +167,7 @@ static int fakeSession(void){
         tick(elapsed/turnLength,1000+t*1000);
         CHECK(sends==before+t-8 && watch.sent==t && watch.shift==(U)turnLength-90);
         tick(elapsed/turnLength,1001+t*1000);
-        lastSend=0; // the time-based cooldown alone must not guard this case
+        history.at-=3000; // the time-based cooldown alone must not guard this case
         CHECK(!shorten(0,t,(U)turnLength,625,90,1) && sends==before+t-8);
     }
     CHECK(preDrops==12 && ctxDrops==preDrops);
@@ -176,12 +184,33 @@ static int fakeSession(void){
     tick(elapsed/turnLength,22000);CHECK(sends==before+11);
     // A real minimize is sufficient even with a fresh UI heartbeat.
     gameTurn=ai=21;watch.heartbeat=22999;
+    tick(elapsed/turnLength,22999);CHECK(sends==before+11);
+    history.pending=0;
     tick(elapsed/turnLength,23000);
     CHECK(sends==before+12 && watch.sent==21 && watch.shift==52);
-    iconic=0;lastSend=0;
+    iconic=0;history.at-=3000;
     CHECK(!shorten(0,21,142,625,90,1) && sends==before+12);
     resetWatch();gameTurn=ai=22;iconic=1;tick(elapsed/turnLength,24000);
     CHECK(!watch.cap && !watch.window && sends==before+12);
+    windowAvailable=1;
+    setCap(0,21,90,0,24001);
+    // Choosing 60 while the 90-second limit is waiting does not consume turn 22.
+    setCap(0,22,60,90,24002);
+    tick(elapsed/turnLength,24003);
+    CHECK(sends==before+13 && history.shift==52 && history.background && history.before==625);
+    gameTurn=ai=23;expectedWorld=82.625f;
+    tick(elapsed/turnLength,25000);CHECK(sends==before+14 && history.shift==82);
+    gameTurn=ai=24;finishCap(0,24);
+    tick(elapsed/turnLength,26000);CHECK(sends==before+14);
+    gameTurn=ai=25;setCap(0,25,0,60,27000);
+    tick(elapsed/turnLength,27001);CHECK(sends==before+15 && history.shift==82);
+    resetWatch();history.at-=4000;iconic=0;
+    CHECK(currentHistory(0,25) && history.shift==82 && !history.manual);
+    elapsed=85.6f;CHECK(!shorten(0,25,142,85600,15,0));
+    elapsed=97;expectedWorld=127;
+    CHECK(shorten(0,25,142,97000,15,0)&&sends==before+16);
+    CHECK(history.manual && history.shift==82);
+    resetWatch();
     return 0;
 }
 __declspec(dllexport) int Check(CivByte *b,U size,U sessionVA){

@@ -34,6 +34,23 @@ foreach($sample in @(
     "PASS $($sample[0])"
 }
 $result=[PathVM]::Check(@"
+local open=assert(package.loadlib([[$native]],'luaopen_Civ5HostTimer'))
+local api=open()
+assert(not api.TurnState(1,25) and not api.TurnState(0,26))
+local used,shift,before,age,length,bg,pending,left=api.TurnState(0,25)
+assert(used==1 and shift==82 and before==97000 and age>=0 and length==142)
+assert(bg==0 and pending==1 and left==15)
+api.Confirmed(1,25)
+assert(select(7,api.TurnState(0,25))==1)
+api.Confirmed(0,25)
+assert(select(7,api.TurnState(0,25))==0)
+api.FinishTurn(0,25)
+assert(api.SetCap(0,0,0)==0 and api.TurnState(0,25)==1)
+return 'PASS native turn state and confirmation through the Lua interface'
+"@)
+if($result -notlike 'PASS *'){throw $result}
+$result
+$result=[PathVM]::Check(@"
 local open=assert(package.loadlib([[$Package\Civ5HostTimer.dll]],'luaopen_Civ5HostTimer'))
 local api=open()
 local sent,reason=api.Shorten(0,8,180,40000,30,0)

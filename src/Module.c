@@ -13,7 +13,12 @@ API U __stdcall GetTickCount(void);
 API U __stdcall GetCurrentThreadId(void);
 int _fltused=0;
 static Path path;
-static U base,lastSend,lastTurn,lastAutomatic;
+static U base;
+// Values only. Never dereference a saved session or player list. An InGame
+// screen can disappear while the same host is still playing the same turn.
+static struct {
+    U room,people,host,turn,manual,shift,at,before,limit,background,pending,left;
+} history;
 static int initialized,available,dispatching;
 static int valid(const void *p,U n){
     CivPage m;
@@ -45,6 +50,34 @@ static int init(void){
 static int roster(const U *p,U host){
     // The host is a recipient even when every opponent is AI.
     return host<64&&p[1]==host&&p[2]==host&&p[9]>=1&&p[9]<=64;
+}
+static int sameRoom(const U *s,U host){
+    return history.room==(U)s && history.people==s[8] && history.host==host;
+}
+static int currentHistory(U host,U turn){
+    if(!history.room || history.turn!=turn || history.host!=host)return 0;
+    const U *net=(const U *)readAt(path.manager);
+    if(!valid(net,4))return 0;
+    const U *s=(const U *)net[0];
+    if(!valid(s,36) || s[0]!=base+path.session || !sameRoom(s,host))return 0;
+    const U *people=(const U *)s[8];
+    return valid(people,40) && roster(people,host);
+}
+static int turnState(VM *L){
+    if(!currentHistory(lua_tointeger(L,1),lua_tointeger(L,2)))return 0;
+    lua_pushinteger(L,history.manual);
+    lua_pushinteger(L,history.shift);
+    lua_pushinteger(L,history.before);
+    lua_pushinteger(L,GetTickCount()-history.at);
+    lua_pushinteger(L,history.limit);
+    lua_pushinteger(L,history.background);
+    lua_pushinteger(L,history.pending);
+    lua_pushinteger(L,history.left);
+    return 8;
+}
+static int confirmed(VM *L){
+    if(currentHistory(lua_tointeger(L,1),lua_tointeger(L,2)))history.pending=0;
+    return 0;
 }
 static const char *session(U host,U turn,U **out){
     U *net=(U *)readAt(path.manager);
@@ -138,13 +171,16 @@ static const char *sendClock(U host,U turn,U limit,U elapsedMs,U left,U automati
     U now=GetTickCount();
     if(!init())return "layout";
     if(turn>=0x7fffffffu||!turn)return "turn";
-    // Lua waits for the automatic sync to be confirmed before allowing a cut.
-    // A follow-up manual cut and the next turn are not duplicate sends.
-    if(lastSend&&lastTurn==turn&&now-lastSend<2500&&
-       !(lastAutomatic&&!automatic&&left>=30))return "cooldown";
     U *s=0,*current=0;
     const char *error=session(host,turn,&s);
     if(error)return error;
+    int same=sameRoom(s,host) && history.turn==turn;
+    if(same){
+        if(history.manual)return "used";
+        if(automatic)return "cooldown";
+        if(history.pending)return "pending";
+        if(left<30 && now-history.at<2500)return "cooldown";
+    }
     float player=0,world=0;
     error=clocks(host,turn,&player,&world,shift?&limit:0);
     if(error)return error;
@@ -154,6 +190,10 @@ static const char *sendClock(U host,U turn,U limit,U elapsedMs,U left,U automati
         if(limit<=left && world>0 && world<=3 && elapsedMs<=3000 &&
            world>=progress*limit-0.75f && world<=progress*limit+0.75f)return 0;
     }
+    if(same && (elapsedMs<history.shift*1000 || world<(float)history.shift))return "pending";
+    if(same && left<30 && (elapsedMs<history.shift*1000+15000 ||
+       world<(float)history.shift+15))return "early";
+    float before=world;
     if(!plan(limit,elapsedMs,left,automatic,&player,&world))return "timing";
     U msg[14]={0};
     if(((Build)(base+path.create))(msg,player,world)!=msg||msg[0]!=base+path.table||
@@ -167,19 +207,24 @@ static const char *sendClock(U host,U turn,U limit,U elapsedMs,U left,U automati
     if(automatic && !shift && minimized())return "minimized";
     // The game's broadcast includes loopback. Do not separately advance
     // the local clock or touch the completion flags.
-    lastSend=now;lastTurn=turn;lastAutomatic=automatic;
+    history.room=(U)s;history.people=s[8];history.host=host;history.turn=turn;
+    history.manual=!automatic;
+    history.shift=automatic?limit-left:(same?history.shift:0);
+    history.before=(U)(before*1000.0f+0.5f);
+    history.limit=limit;history.left=left;history.background=shift!=0;
+    history.at=GetTickCount();history.pending=!shift;
     if(shift)*shift=limit-left;
     ((Broadcast)readAt(path.session+0x4c))(s,msg,1);
     return 0;
 }
 #include "Background.h"
 static const char *sendLimit(U host,U turn,U limit,U elapsedMs,U left,U automatic){
-    if(automatic && watch.sent==turn && watch.shift)return "cooldown";
-    if(automatic && watch.cap && minimized())return "minimized";
+    if(automatic && watch.thread && turn<=watch.through)return "cooldown";
+    if(automatic && watch.thread && minimized())return "minimized";
     U started=GetTickCount();
     const char *error=sendClock(host,turn,limit,elapsedMs,left,automatic,0,0);
-    if(automatic && watch.cap)recordAttempt(turn,0,started,error);
-    if(!error && watch.cap)watch.through=turn;
+    if(automatic && watch.thread)recordAttempt(turn,0,started,error);
+    if(!error && watch.thread)watch.through=turn;
     return error;
 }
 static int status(VM *L){lua_pushinteger(L,init());return 1;}
@@ -197,7 +242,10 @@ static int sendTime(VM *L){
 }
 static int idle(VM *L){lua_pushinteger(L,!dispatching);return 1;}
 __declspec(dllexport) int luaopen_Civ5HostTimer(VM *L){
-    lua_createtable(L,0,5);
+    lua_createtable(L,0,8);
+    lua_pushcclosure(L,turnState,0);lua_setfield(L,-2,"TurnState");
+    lua_pushcclosure(L,confirmed,0);lua_setfield(L,-2,"Confirmed");
+    lua_pushcclosure(L,finishTurn,0);lua_setfield(L,-2,"FinishTurn");
     lua_pushcclosure(L,configure,0);lua_setfield(L,-2,"SetCap");
     lua_pushcclosure(L,heartbeat,0);lua_setfield(L,-2,"Heartbeat");
     lua_pushcclosure(L,status,0);lua_setfield(L,-2,"Available");

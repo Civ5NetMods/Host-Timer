@@ -324,6 +324,10 @@ print("PASS manual 30 s preserves the 90 s cap through late turns 68 and 70")
 -- Shared hooks are available. No Lua update runs during the background
 -- turns, then the native observer hands the current turn's offset to Lua.
 local armed,applied,shift,iconic
+local backgroundAge=100
+function input.entry.module.TurnState(id,t)
+    if applied==t then return 0,shift,100,backgroundAge,length,1,0 end
+end
 function input.entry.module.SetCap(id,t,value)
     assert(id==0 and (value==0 or t==gameTurn))
     armed,applied,shift=value,nil,nil
@@ -354,13 +358,15 @@ for _,t in ipairs({68,70}) do
     c.Open.click();c.Now30.click()
     assert(#sends==sent and #alerts==noticeBefore+1 and alerts[#alerts]:find("ещё применяет"))
     noticeBefore=#alerts
-    tick(shift+10);update(0.2);assert(c.Now15.alpha<1)
+    backgroundAge=9900;tick(shift+10);update(0.2);assert(c.Now15.alpha<1)
+    backgroundAge=100
     tick(shift+17.9);update(0.2);assert(c.Now15.alpha==1)
     for i=1,20 do tick(shift+18+i*0.2);update(0.2) end
     assert(#sends==sent and #messages==chatBefore and #alerts==noticeBefore)
     c.Close.click()
 end
 c.Open.click();c.Now30.click();assert(#sends==sent+1)
+applied=nil -- the current native record now belongs to the manual send
 tick(112.2);update(0.2);start(142)
 assert(#sends==sent+2 and sends[#sends].left==90)
 tick(52.75);update(0.2);c.Open.click();c.Clear.click()
@@ -386,6 +392,116 @@ gameTurn=84;length=91;tick(0.1);update(0.2);tick(1.15)
 assert(countdown.text=="stock" and #sends==previousSends+2)
 ev.unload()
 print("PASS UI delay, minimized-only routing, clock handoff, timeout and one-second adjustment")
+-- Keep a session record outside the InGame context, as the DLL does.
+local api=input.entry.module
+local saved,finished,selected
+local originalShorten=api.Shorten
+function api.TurnState(id,t)
+    if saved and saved.turn==t then
+        return saved.manual,saved.shift,saved.before,saved.age,length,saved.bg,saved.pending,saved.left
+    end
+end
+function api.Confirmed(id,t)
+    assert(saved and saved.turn==t and saved.pending==1)
+    saved.pending=0
+end
+function api.SetCap(id,t,value,current)
+    armed,selected=value,current
+    return (value>0 or (current or 0)>0) and 1 or 0
+end
+function api.FinishTurn(id,t) assert(id==0 and t==gameTurn);finished=t end
+function api.Heartbeat(t)
+    return (saved and saved.turn==t and saved.bg==1) and saved.shift or 0,0
+end
+function api.Shorten(id,t,l,e,s,auto)
+    local ok,reason=originalShorten(id,t,l,e,s,auto)
+    if ok==1 then
+        local shift=auto==1 and l-s or (saved and saved.turn==t and saved.shift or 0)
+        saved={turn=t,manual=1-auto,shift=shift,before=e,age=0,bg=0,pending=1,left=s}
+    end
+    return ok,reason
+end
+local function reload()
+    ev.unload();attach();ev=input.events;ev.loaded()
+end
+local function auditStart()
+    fixedSeconds=180;gameTurn=100;length=180;blocked=nil
+    saved,finished=nil,nil
+    ev.loaded();c.Open.click();c.Cap90.click()
+    gameTurn=101
+end
+for _,delay in ipairs({2.8,3.2,5}) do
+    auditStart()
+    local n=#sends
+    tick(0.2);update(0.2);assert(#sends==n+1)
+    saved.age=delay*1000
+    tick(90.2+delay);update(delay)
+    assert(not c.Open.hidden and saved.pending==0)
+    gameTurn=102;tick(0.25);update(0.25)
+    assert(#sends==n+2 and sends[#sends].left==90)
+    ev.unload()
+end
+auditStart()
+gameTurn=100;tick(10);update(0.2)
+local n,m=#sends,#messages
+c.Open.click();c.Now90.click();update(3.2)
+saved.age=3300;tick(93.3);update(0.1)
+assert(saved.pending==0 and #messages==m+1 and not c.Open.hidden)
+reload();tick(93.6);update(0.2);c.Open.click();c.Now30.click()
+assert(#sends==n+1 and alerts[#alerts]:find("уже сокращён"))
+saved=nil;reload();tick(93.6);update(0.2);c.Open.click();c.Now30.click()
+assert(#sends==n+2)
+ev.unload()
+print("PASS delayed automatic and manual confirmations, same turn reload and different session")
+for _,clear in ipairs({false,true}) do
+    auditStart();n=#sends
+    blocked="ai";tick(0.2);update(0.2);tick(0.75);update(0.55)
+    c.Open.click()
+    if clear then c.Clear.click() else c.Cap60.click() end
+    assert(selected==90 and armed==(clear and 0 or 60))
+    blocked=nil;tick(0.9);update(0.15)
+    assert(#sends==n+1 and sends[#sends].left==90)
+    tick(0.95);assert(countdown.text=="1m 30s")
+    saved.age=200;tick(91.1);update(0.2)
+    gameTurn=102;tick(0.2);update(0.2)
+    assert(#sends==n+(clear and 1 or 2) and (clear or sends[#sends].left==60))
+    ev.unload()
+end
+auditStart();n=#sends;tick(0.2);update(0.2)
+c.Open.click();c.Cap60.click();tick(0.4)
+assert(countdown.text=="1m 30s" and #sends==n+1)
+saved.age=300;tick(90.5);update(0.3);reload()
+tick(93.6);update(0.2);c.Open.click();c.Now15.click()
+assert(#sends==n+1 and alerts[#alerts]:find("через 12 с"))
+tick(105);update(0.2);c.Now15.click();assert(#sends==n+2)
+ev.unload()
+auditStart();n=#sends;tick(0.2);update(0.2)
+reload();saved.age=3300;tick(93.5);update(0.2)
+assert(saved.pending==0 and #sends==n+1)
+ev.unload()
+auditStart();n=#sends;tick(0.2);update(0.2)
+gameTurn=102;tick(0.2);update(0.2)
+assert(#sends==n+1 and c.Open.hidden and armed==0)
+ev.unload()
+print("PASS immutable current cap, preview, reset, real seconds after reload, unresolved turn boundary")
+auditStart();n=#sends;blocked="missing";tick(2.4);update(0.2);tick(2.6);update(0.2)
+assert(finished==101 and #sends==n)
+blocked=nil
+saved={turn=101,manual=0,shift=90,before=2750,age=350,bg=1,pending=0}
+tick(93.1);update(0.5);update(2.8);tick(96.1);update(0.2)
+c.Open.click();c.Now15.click();assert(#sends==n and alerts[#alerts]:find("через 9 с"))
+ev.unload()
+auditStart();length=91
+saved={turn=101,manual=0,shift=1,before=100,age=1100,bg=1,pending=0}
+local logSize=#diagnostics
+tick(1.2);update(1.2);assert(#diagnostics==logSize)
+saved.age=1200;tick(2.3);update(0.2)
+assert(#diagnostics==logSize+1 and diagnostics[#diagnostics]:find("confirmed source=minimized"))
+ev.unload()
+print("PASS final skip, background result after skip and one-second natural countdown")
+api.Shorten=originalShorten
+api.TurnState,api.Confirmed,api.FinishTurn,api.Heartbeat,api.SetCap=nil,nil,nil,nil,nil
+fixedSeconds=0
 language="en_US";attach();ev=input.events
 gameTurn=20;length=142;ev.loaded();c.Open.click()
 assert(c.Title.text=="Host Timer")

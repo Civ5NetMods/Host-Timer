@@ -10,7 +10,7 @@ API int __stdcall IsIconic(void *);
 enum {ClockGroup=1,FrameGroup=2,AllGroups=(1u<<ClockGroup)|(1u<<FrameGroup)};
 static U groups;
 static struct {
-    U thread,host,cap,through,heartbeat,uiGap,sent,shift;
+    U thread,host,cap,selected,current,through,heartbeat,uiGap,sent,shift;
     void *window;
 } watch;
 // Capture the host's own window during the limit selection. A focus switch
@@ -33,23 +33,39 @@ static void resetWatch(void){
     watch.window=0;
     head=tail=0;
     watch.host=watch.cap=watch.through=0;
+    watch.selected=watch.current=0;
     watch.heartbeat=watch.uiGap=watch.sent=watch.shift=0;
     __atomic_store_n(&sampleBits,0,__ATOMIC_RELEASE);
 }
-static void setCap(U id,U turn,U cap,U now){
-    resetWatch();
-    if((groups&AllGroups)!=AllGroups || id>=64 || turn>=0x7fffffffu || cap<30 || cap>999)return;
-    void *window=GetActiveWindow();
+static void setCap(U id,U turn,U cap,U current,U now){
+    if((groups&AllGroups)!=AllGroups || id>=64 || turn>=0x7fffffffu ||
+       (!cap && !current) || (cap && (cap<30 || cap>999)) ||
+       (current && (current<30 || current>999 || !turn))){resetWatch();return;}
     U thread=GetCurrentThreadId();
+    int keep=watch.thread==thread && watch.host==id &&
+             GetWindowThreadProcessId(watch.window,0)==thread;
+    void *window=keep?watch.window:GetActiveWindow();
+    if(!keep)resetWatch();
     if(!window || GetWindowThreadProcessId(window,0)!=thread)return;
     watch.window=window;
-    watch.host=id;watch.cap=cap;watch.through=turn;watch.heartbeat=now;
+    watch.host=id;watch.cap=cap;watch.selected=turn;watch.current=current;
+    U through=current?turn-1:turn;
+    if(watch.through<through)watch.through=through;
+    watch.heartbeat=now;
     __atomic_store_n(&watch.thread,thread,__ATOMIC_RELEASE);
 }
 static int configure(VM *L){
-    setCap(lua_tointeger(L,1),lua_tointeger(L,2),lua_tointeger(L,3),GetTickCount());
-    lua_pushinteger(L,watch.cap!=0);
+    setCap(lua_tointeger(L,1),lua_tointeger(L,2),lua_tointeger(L,3),lua_tointeger(L,4),GetTickCount());
+    lua_pushinteger(L,watch.thread!=0);
     return 1;
+}
+static void finishCap(U host,U turn){
+    if(watch.thread && watch.host==host && turn<0x7fffffffu && turn>watch.through)
+        watch.through=turn;
+}
+static int finishTurn(VM *L){
+    finishCap(lua_tointeger(L,1),lua_tointeger(L,2));
+    return 0;
 }
 static int heartbeat(VM *L){
     U turn=lua_tointeger(L,1);
@@ -73,7 +89,7 @@ static int progressEvent(C5MLCall *event){
 }
 static void backgroundTick(U now){
     U bits=__atomic_exchange_n(&sampleBits,0,__ATOMIC_ACQ_REL);
-    if(!bits || !watch.cap || dispatching)return;
+    if(!bits || (!watch.cap && !watch.current) || dispatching)return;
     float progress;
     __builtin_memcpy(&progress,&bits,sizeof progress);
     // A turn longer than the minimum cap is already past the three-second
@@ -81,9 +97,13 @@ static void backgroundTick(U now){
     if(!(progress>0 && progress<=0.1f) || !minimized())return;
     U turn=readAt(path.ai);
     if(turn<=watch.through || turn>=0x7fffffffu)return;
+    U cap=turn==watch.selected?watch.current:watch.cap;
+    if(!cap)return;
+    // Do not race an unconfirmed UI command across a turn boundary.
+    if(history.pending && history.turn>=watch.selected && currentHistory(watch.host,history.turn))return;
     dispatching=1;
     U shift=0;
-    const char *error=sendClock(watch.host,turn,0,0,watch.cap,1,progress,&shift);
+    const char *error=sendClock(watch.host,turn,0,0,cap,1,progress,&shift);
     recordAttempt(turn,1,now,!error&&!shift?"short":error);
     if(!error){
         watch.through=turn;
