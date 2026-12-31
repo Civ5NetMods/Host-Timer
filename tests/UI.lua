@@ -515,4 +515,21 @@ c.Open.click();c.Now30.click();tick(113.2);update(1.3)
 assert(messages[#messages]:find("Host Timer • This turn's timer was shortened to 30 s",1,true))
 ev.unload()
 print("PASS English panel, manual wait, cap minimum and formatted public chat")
+options.GAMEOPTION_PITBOSS=1
+options.GAMEOPTION_SIMULTANEOUS_TURNS=0;ev.loaded();assert(not timer)
+options.GAMEOPTION_SIMULTANEOUS_TURNS=1
+options.GAMEOPTION_DYNAMIC_TURNS=1;ev.loaded();assert(not timer)
+options.GAMEOPTION_DYNAMIC_TURNS=0
+options.GAMEOPTION_END_TURN_TIMER_ENABLED=0;ev.loaded();assert(not timer)
+options.GAMEOPTION_END_TURN_TIMER_ENABLED=1
+fixedSeconds=0;gameTurn=21;length=120;ev.loaded()
+assert(timer and update and not c.Open.hidden,"missing Pitboss timer")
+local sent=#sends
+tick(10);update(.2);c.Open.click();c.Cap90.click()
+start(120)
+assert(#sends==sent+1 and sends[#sends].left==90)
+tick(31);update(.5);c.Open.click();c.Now30.click()
+assert(#sends==sent+2 and sends[#sends].left==30)
+ev.unload()
+print("PASS Pitboss simultaneous turns with computed timer, cap and manual cut")
 return "PASS timer controls, chat, auto cap, no increase, stale state, timeout and ownership"

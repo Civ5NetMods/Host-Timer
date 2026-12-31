@@ -439,7 +439,7 @@ local function start()
     stop()
     if not Game.IsNetworkMultiPlayer() or not Matchmaking.IsHost() then return end
     if not option("END_TURN_TIMER_ENABLED") or not option("SIMULTANEOUS_TURNS")
-        or option("DYNAMIC_TURNS") or option("PITBOSS") then return end
+        or option("DYNAMIC_TURNS") then return end
     if not api or not api.Available or api.Available()~=1 or not getEndTurnTimerLength then
         log("timer interface unavailable");return
     end
