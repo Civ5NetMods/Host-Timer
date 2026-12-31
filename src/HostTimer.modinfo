@@ -2,7 +2,7 @@
 <Mod id="325a4ff6-783a-416b-b9f0-d84c91b700b4" version="1">
  <Properties>
   <Name>Host Timer</Name><Civ5NetMods>1</Civ5NetMods>
-  <ModuleVersion>4</ModuleVersion><ReleaseVersion>1.0.2</ReleaseVersion>
+  <ModuleVersion>5</ModuleVersion><ReleaseVersion>1.0.3</ReleaseVersion>
   <Teaser>Таймер сетевой партии / Multiplayer turn timer</Teaser>
   <Description>Хост может сократить остаток хода и ограничить время следующих ходов. / Shorten the current turn or cap subsequent turns as host.</Description>
   <Authors>Civ5NetMods</Authors><AffectsSavedGames>0</AffectsSavedGames>
